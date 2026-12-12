@@ -3,6 +3,7 @@ package dev.anvilcraft.aerospace.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.anvilcraft.aerospace.compat.GridAscent;
+import dev.anvilcraft.aerospace.compat.ShipCoordinates;
 import dev.dubhe.anvilcraft.entity.IonocraftEntity;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Final;
@@ -23,6 +24,9 @@ abstract class IonocraftEntityMixin {
             + "Lnet/minecraft/world/phys/AABB;DLjava/util/stream/Stream;)D"))
     private double aerospace$limitAscent(AABB box, double ascent, Stream<AABB> ranges, Operation<Double> original) {
         var level = ((IonocraftEntity) (Object) this).level();
+        if (!ShipCoordinates.hasShips(level)) {
+            return original.call(box, ascent, ranges);
+        }
         var areas = ranges.toList();
         if (!GridAscent.hasMovingRange(level, areas)) {
             return original.call(box, ascent, areas.stream());

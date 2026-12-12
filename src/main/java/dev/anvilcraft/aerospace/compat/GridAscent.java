@@ -1,8 +1,8 @@
 package dev.anvilcraft.aerospace.compat;
 
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -16,6 +16,7 @@ import java.util.List;
 /** 从飘升机上升时扫过的空间中逐个扣除供电范围，保留旋转平面和相邻电网共同覆盖的区域。 */
 public final class GridAscent {
     private static final double EPSILON = 1.0E-7;
+    private static final Direction[] SIDES = Direction.values();
 
     private GridAscent() {
     }
@@ -31,12 +32,29 @@ public final class GridAscent {
 
     public static double limit(Level level, AABB box, double ascent, double gap, List<AABB> ranges) {
         AABB probe = new AABB(box.minX, box.maxY, box.minZ, box.maxX, box.maxY + ascent + gap, box.maxZ);
-        List<Solid> remaining = List.of(Solid.box(probe));
+        var volume = new StructureVolume(level, probe, null);
+        SubLevel previous = null;
+        AABB local = probe;
+        List<Solid> remaining = List.of();
         for (AABB range : ranges) {
-            BlockPos pos = BlockPos.containing(range.getCenter());
-            SubLevel frame = Sable.HELPER.getContaining(level, pos);
-            if (frame == null ? !range.intersects(probe) : !new StructureVolume(level, pos, range).intersects(probe, null)) {
+            SubLevel frame = Sable.HELPER.getContaining(level, range.getCenter());
+            if (frame != previous) {
+                local = frame == null ? probe : new BoundingBox3d(probe).transformInverse(frame.logicalPose()).toMojang();
+                previous = frame;
+            }
+            if (!range.intersects(local)) {
                 continue;
+            }
+            // 供电范围包含局部外包盒时，整个上升空间都已通电。只有部分覆盖才需要裁剪各个面。
+            if (range.minX <= local.minX && range.maxX >= local.maxX && range.minY <= local.minY
+                && range.maxY >= local.maxY && range.minZ <= local.minZ && range.maxZ >= local.maxZ) {
+                return ascent;
+            }
+            if (frame != null && !volume.intersects(range, frame)) {
+                continue;
+            }
+            if (remaining.isEmpty()) {
+                remaining = List.of(Solid.box(probe));
             }
             List<Solid> next = new ArrayList<>();
             for (Solid piece : remaining) {
@@ -46,6 +64,9 @@ public final class GridAscent {
                 return ascent;
             }
             remaining = next;
+        }
+        if (remaining.isEmpty()) {
+            return 0;
         }
         double floor = probe.maxY;
         for (Solid piece : remaining) {
@@ -74,7 +95,7 @@ public final class GridAscent {
 
         private void subtract(@Nullable SubLevel frame, AABB range, List<Solid> result) {
             Solid inside = this;
-            for (Direction side : Direction.values()) {
+            for (Direction side : SIDES) {
                 Vec3 normal = ShipCoordinates.direction(frame, null, Vec3.atLowerCornerOf(side.getNormal()));
                 Vec3 corner = side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? range.getMaxPosition() : range.getMinPosition();
                 inside = inside.cut(ShipCoordinates.world(frame, corner), normal, result);
@@ -89,7 +110,7 @@ public final class GridAscent {
             double max = Double.NEGATIVE_INFINITY;
             for (List<Vec3> face : this.faces) {
                 for (Vec3 point : face) {
-                    double d = point.subtract(origin).dot(normal);
+                    double d = distance(point, origin, normal);
                     min = Math.min(min, d);
                     max = Math.max(max, d);
                 }
@@ -108,16 +129,14 @@ public final class GridAscent {
                 List<Vec3> inner = new ArrayList<>();
                 List<Vec3> outer = new ArrayList<>();
                 Vec3 previous = face.getLast();
-                double before = previous.subtract(origin).dot(normal);
+                double before = distance(previous, origin, normal);
                 for (Vec3 point : face) {
-                    double after = point.subtract(origin).dot(normal);
+                    double after = distance(point, origin, normal);
                     if ((before > 0) != (after > 0)) {
                         Vec3 cross = previous.lerp(point, before / (before - after));
                         inner.add(cross);
                         outer.add(cross);
-                        if (cap.stream().noneMatch(p -> p.distanceToSqr(cross) < EPSILON * EPSILON)) {
-                            cap.add(cross);
-                        }
+                        addCorner(cap, cross);
                     }
                     (after > 0 ? outer : inner).add(point);
                     before = after;
@@ -132,15 +151,32 @@ public final class GridAscent {
             }
             // 交线端点按截面内的极角排序，两个子块共用闭合面，后续裁剪才能保留接缝。
             if (cap.size() >= 3) {
-                Vec3 center = cap.stream().reduce(Vec3.ZERO, Vec3::add).scale(1d / cap.size());
+                Vec3 sum = Vec3.ZERO;
+                for (Vec3 point : cap) {
+                    sum = sum.add(point);
+                }
+                Vec3 center = sum.scale(1d / cap.size());
                 Vec3 u = cap.getFirst().subtract(center).normalize();
                 Vec3 v = normal.cross(u);
-                cap.sort(Comparator.comparingDouble(p -> Math.atan2(p.subtract(center).dot(v), p.subtract(center).dot(u))));
+                cap.sort(Comparator.comparingDouble(p -> Math.atan2(distance(p, center, v), distance(p, center, u))));
                 inside.add(cap);
                 outside.add(cap);
             }
             result.add(new Solid(outside));
             return new Solid(inside);
+        }
+
+        private static double distance(Vec3 point, Vec3 origin, Vec3 normal) {
+            return (point.x - origin.x) * normal.x + (point.y - origin.y) * normal.y + (point.z - origin.z) * normal.z;
+        }
+
+        private static void addCorner(List<Vec3> cap, Vec3 cross) {
+            for (Vec3 point : cap) {
+                if (point.distanceToSqr(cross) < EPSILON * EPSILON) {
+                    return;
+                }
+            }
+            cap.add(cross);
         }
     }
 }
