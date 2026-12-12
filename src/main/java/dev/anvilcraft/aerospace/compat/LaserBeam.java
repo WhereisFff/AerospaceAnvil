@@ -34,6 +34,11 @@ public final class LaserBeam {
     public static @Nullable Hit trace(
         Level level, BlockPos origin, Direction direction, int length, boolean gamma, float partialTick, @Nullable BlockPos syncedTarget
     ) {
+        // 客户端的上一目标可能已经随船移走，下一次同步前仍需限制光束的显示长度。
+        boolean waiting = syncedTarget != null && Sable.HELPER.isInPlotGrid(level, syncedTarget.getX() >> 4, syncedTarget.getZ() >> 4);
+        if (!waiting && !ShipCoordinates.hasShips(level)) {
+            return null;
+        }
         SubLevel source = Sable.HELPER.getContaining(level, origin);
         Vec3 start = origin.getCenter();
         BlockPos limit = origin.relative(direction, length);
@@ -50,8 +55,6 @@ public final class LaserBeam {
         }
         Vec3 margin = extent(u, v);
         var ships = Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(new AABB(start, end).inflate(margin.x, margin.y, margin.z)));
-        // 客户端的上一目标可能已经随船移走，下一次同步前仍需限制光束的显示长度。
-        boolean waiting = syncedTarget != null && Sable.HELPER.isInPlotGrid(level, syncedTarget.getX() >> 4, syncedTarget.getZ() >> 4);
         if (source == null && !waiting && !ships.iterator().hasNext()) {
             return null;
         }

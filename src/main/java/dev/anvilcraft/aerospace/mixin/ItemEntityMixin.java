@@ -72,7 +72,7 @@ abstract class ItemEntityMixin {
 
     @Unique
     private void aerospace$pickup(ItemEntity item) {
-        if (item.isRemoved() || item.level().isClientSide) {
+        if (item.isRemoved() || item.level().isClientSide || !ShipCoordinates.hasShips(item.level())) {
             return;
         }
         var volume = new StructureVolume(item.level(), item.blockPosition(), item.getBoundingBox());
@@ -90,7 +90,7 @@ abstract class ItemEntityMixin {
     @WrapMethod(method = "anvilcraft$updateMagnetOutputOrigin", remap = false)
     private void aerospace$magnetOrigin(BlockPos pos, BlockState state, Operation<Void> original) {
         ItemEntity item = (ItemEntity) (Object) this;
-        BlockPos hollow = MetalAttraction.hollow(item.level(), item.position());
+        BlockPos hollow = item.level().isClientSide ? null : MetalAttraction.hollow(item.level(), item.position());
         this.aerospace$hollow = hollow;
         if (hollow != null) {
             original.call(hollow, item.level().getBlockState(hollow));
@@ -107,7 +107,7 @@ abstract class ItemEntityMixin {
         ItemEntity item = (ItemEntity) (Object) this;
         Vec3 start = this.aerospace$start;
         this.aerospace$start = null;
-        if (start != null) {
+        if (start != null && ShipCoordinates.hasShips(item.level())) {
             var sweep = new AABB(start, item.position()).inflate(0.5);
             var ships = Sable.HELPER.getAllIntersecting(item.level(), new BoundingBox3d(sweep));
             if (ships.iterator().hasNext()) {

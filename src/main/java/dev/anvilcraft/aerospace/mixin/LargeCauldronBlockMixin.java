@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.anvilcraft.aerospace.compat.ShipCoordinates;
 import dev.anvilcraft.aerospace.compat.StructureVolume;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.ryanhcode.sable.Sable;
@@ -47,7 +48,8 @@ abstract class LargeCauldronBlockMixin {
     private static @Nullable BlockPos aerospace$findWall(
         @Nullable BlockPos original, LevelReader reader, LivingEntity entity
     ) {
-        if (original != null || !(reader instanceof Level level) || Sable.HELPER.getContaining(entity) != null) {
+        if (original != null || !(reader instanceof Level level) || !ShipCoordinates.hasShips(level)
+            || Sable.HELPER.getContaining(entity) != null) {
             return original;
         }
         var bounds = entity.getBoundingBox().inflate(CLIMBING_EPSILON);

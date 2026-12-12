@@ -6,6 +6,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -20,6 +21,8 @@ import java.util.Set;
 abstract class ServerLevelPlotMixin implements MagnetIndex {
     @Unique
     private final Set<BlockPos> aerospace$activeMagnets = new HashSet<>();
+    @Unique
+    private BlockPos @Nullable [] aerospace$magnetSnapshot;
 
     @Shadow
     public abstract ServerSubLevel getSubLevel();
@@ -31,23 +34,25 @@ abstract class ServerLevelPlotMixin implements MagnetIndex {
 
     @Override
     public void aerospace$updateMagnet(BlockPos pos, BlockState state) {
-        if (MagnetCapture.isActive(state)) {
-            this.aerospace$activeMagnets.add(pos.immutable());
-        } else {
-            this.aerospace$activeMagnets.remove(pos);
+        boolean changed = MagnetCapture.isActive(state) ? this.aerospace$activeMagnets.add(pos.immutable())
+            : this.aerospace$activeMagnets.remove(pos);
+        if (changed) {
+            this.aerospace$magnetSnapshot = null;
         }
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void aerospace$attractNearbyAnvils(CallbackInfo ci) {
-        // 吸附触发的邻居更新可能修改集合，因此只遍历当前刻的磁铁快照。
-        for (BlockPos pos : this.aerospace$activeMagnets.toArray(BlockPos[]::new)) {
-            ServerSubLevel subLevel = this.getSubLevel();
-            if (MagnetCapture.isActive(subLevel.getLevel().getBlockState(pos))) {
-                MagnetCapture.attract(subLevel.getLevel(), pos, subLevel);
-            } else {
-                this.aerospace$activeMagnets.remove(pos);
-            }
+        if (this.aerospace$activeMagnets.isEmpty()) {
+            return;
+        }
+        // 吸附会重入邻居更新。本轮继续遍历原快照，集合变化后才为下一轮重建。
+        if (this.aerospace$magnetSnapshot == null) {
+            this.aerospace$magnetSnapshot = this.aerospace$activeMagnets.toArray(BlockPos[]::new);
+        }
+        ServerSubLevel subLevel = this.getSubLevel();
+        for (BlockPos pos : this.aerospace$magnetSnapshot) {
+            MagnetCapture.attract(subLevel.getLevel(), pos, subLevel);
         }
     }
 }

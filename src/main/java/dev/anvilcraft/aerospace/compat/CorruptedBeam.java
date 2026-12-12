@@ -30,6 +30,9 @@ public final class CorruptedBeam {
     }
 
     public static Optional<Result> trace(Level level, BlockPos beacon, boolean finishProjection) {
+        if (!finishProjection && !ShipCoordinates.hasShips(level)) {
+            return Optional.empty();
+        }
         SubLevel source = Sable.HELPER.getContaining(level, beacon);
         Vec3 localStart = beacon.getCenter().add(0, 0.5, 0);
         Vec3 localEnd = new Vec3(localStart.x, level.getMaxBuildHeight(), localStart.z);

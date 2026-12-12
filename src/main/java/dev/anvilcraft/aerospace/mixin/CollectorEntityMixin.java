@@ -24,6 +24,9 @@ abstract class CollectorEntityMixin {
     @WrapOperation(method = "anvilcraft$poach", remap = false, at = @At(value = "INVOKE", ordinal = 1,
         target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"))
     private <T extends BlockEntity> Object aerospace$collectors(Map<ChunkPos, List<T>> map, Object key, Operation<Object> original) {
+        if (map.isEmpty()) {
+            return List.of();
+        }
         Entity entity = (Entity) (Object) this;
         Vec3 world = Sable.HELPER.projectOutOfSubLevel(entity.level(), entity.position());
         return List.copyOf(CollectorRange.nearby(entity.level(), world, 8, chunk -> map.getOrDefault(chunk, List.of())));

@@ -36,6 +36,9 @@ abstract class ChargeCollectorManagerMixin {
     private <T extends BlockEntity> Object aerospace$chargeCandidates(
         Map<Long, Set<T>> map, Object key, Operation<Object> original, @Local(argsOnly = true) BlockPos source
     ) {
+        if (map.isEmpty()) {
+            return Set.of();
+        }
         int radius = Math.max(2, AnvilCraft.CONFIG.machines.infiniteCollectorRange);
         return CollectorRange.nearby(this.level, ShipCoordinates.center(this.level, source), radius,
             chunk -> map.getOrDefault(chunk.toLong(), Set.of()));

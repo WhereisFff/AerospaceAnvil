@@ -25,6 +25,9 @@ public final class CollectorRange {
     ) {
         Set<T> result = new LinkedHashSet<>();
         collect(level, lookup.apply(new ChunkPos(BlockPos.containing(world))), result);
+        if (!ShipCoordinates.hasShips(level)) {
+            return result;
+        }
         // 旋转后的立方体对角线可以越过轴向半径，机器自身仍按原范围判定。
         AABB area = new AABB(world, world).inflate((radius + 0.5) * Math.sqrt(3));
         for (SubLevel ship : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(area))) {

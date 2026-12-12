@@ -53,8 +53,12 @@ public record RingTrace(Vec3 start, Vec3 movement) {
         if (container == null) {
             return List.of();
         }
+        var ships = container.getAllSubLevels();
+        if (Iterables.isEmpty(ships)) {
+            return List.of();
+        }
         var path = new BoundingBox3d(new AABB(start, start.add(movement)).inflate(1));
-        return Iterables.filter(container.getAllSubLevels(), ship -> ship != null && !ship.isRemoved() && overlaps(ship, path));
+        return Iterables.filter(ships, ship -> ship != null && !ship.isRemoved() && overlaps(ship, path));
     }
 
     private static boolean overlaps(SubLevel ship, BoundingBox3d path) {

@@ -1,7 +1,9 @@
 package dev.anvilcraft.aerospace.compat;
 
+import com.google.common.collect.Iterables;
 import dev.anvilcraft.aerospace.physics.FallingBlockPhysics;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
@@ -14,6 +16,11 @@ import org.jspecify.annotations.Nullable;
 /** 在方块所属结构和世界之间换算位置、方向与相对速度，空结构代表世界。 */
 public final class ShipCoordinates {
     private ShipCoordinates() {
+    }
+
+    public static boolean hasShips(Level level) {
+        var container = SubLevelContainer.getContainer(level);
+        return container != null && !Iterables.isEmpty(container.getAllSubLevels());
     }
 
     public static Vec3 world(@Nullable SubLevel ship, Vec3 point) {

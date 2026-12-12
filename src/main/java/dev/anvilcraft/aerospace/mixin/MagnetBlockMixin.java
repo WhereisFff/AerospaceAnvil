@@ -1,5 +1,6 @@
 package dev.anvilcraft.aerospace.mixin;
 
+import dev.anvilcraft.aerospace.compat.ShipCoordinates;
 import dev.anvilcraft.aerospace.magnet.MagnetCapture;
 import dev.anvilcraft.aerospace.magnet.MagnetIndex;
 import dev.dubhe.anvilcraft.AnvilCraft;
@@ -29,7 +30,7 @@ abstract class MagnetBlockMixin {
             ((MagnetIndex) subLevel.getPlot()).aerospace$updateMagnet(pos, state);
             MagnetCapture.attract(server, pos, subLevel);
             ci.cancel();
-        } else if (MagnetCapture.isActive(state)) {
+        } else if (MagnetCapture.isActive(state) && ShipCoordinates.hasShips(level)) {
             AABB column = new AABB(pos).expandTowards(0, -AnvilCraft.CONFIG.equipment.magnetAttractsDistance, 0);
             if (Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(column)).iterator().hasNext()) {
                 MagnetCapture.attract(server, pos, null);

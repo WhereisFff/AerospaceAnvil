@@ -38,7 +38,14 @@ public final class MagnetCapture {
     }
 
     public static void attract(ServerLevel level, BlockPos magnetPos, @Nullable ServerSubLevel subLevel) {
-        if (subLevel != null && subLevel.isRemoved() || !isActive(level.getBlockState(magnetPos))) {
+        if (subLevel != null && subLevel.isRemoved()) {
+            return;
+        }
+        BlockState magnet = level.getBlockState(magnetPos);
+        if (!isActive(magnet)) {
+            if (subLevel != null) {
+                ((MagnetIndex) subLevel.getPlot()).aerospace$updateMagnet(magnetPos, magnet);
+            }
             return;
         }
         BlockPos destination = magnetPos.below();
@@ -109,15 +116,12 @@ public final class MagnetCapture {
         // 只有找到候选铁砧才检查外部遮挡，避免每个磁铁每刻遍历整个世界吸附柱。
         AABB bounds = AABB.encapsulatingFullBlocks(top, bottom).deflate(1.0E-6);
         StructureVolume column = new StructureVolume(level, top, bounds);
-        for (BlockPos pos : column.blocks()) {
-            if (Sable.HELPER.getContaining(level, pos) == owner) {
-                continue;
+        return column.blocks(owner != null, pos -> {
+            if (owner != null && Sable.HELPER.getContaining(level, pos) == owner) {
+                return false;
             }
             BlockState state = level.getBlockState(pos);
-            if (!state.isAir() && !(state.getBlock() instanceof LiquidBlock)) {
-                return true;
-            }
-        }
-        return false;
+            return !state.isAir() && !(state.getBlock() instanceof LiquidBlock);
+        }).iterator().hasNext();
     }
 }

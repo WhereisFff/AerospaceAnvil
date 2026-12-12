@@ -42,6 +42,9 @@ public record MetalAttraction(SubLevel ship, BlockPos magnet, Vec3 local) {
     }
 
     public static @Nullable BlockPos hollow(Level level, Vec3 world) {
+        if (!ShipCoordinates.hasShips(level)) {
+            return null;
+        }
         for (SubLevel ship : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(new AABB(world, world).inflate(1.0E-6)))) {
             BlockPos pos = BlockPos.containing(ship.logicalPose().transformPositionInverse(world));
             if (isHollow(level, ship, pos)) {
@@ -57,7 +60,8 @@ public record MetalAttraction(SubLevel ship, BlockPos magnet, Vec3 local) {
     }
 
     public static boolean nearShip(ItemEntity item) {
-        return Sable.HELPER.getAllIntersecting(item.level(), new BoundingBox3d(item.getBoundingBox().inflate(0.5))).iterator().hasNext();
+        return ShipCoordinates.hasShips(item.level()) && Sable.HELPER.getAllIntersecting(
+            item.level(), new BoundingBox3d(item.getBoundingBox().inflate(0.5))).iterator().hasNext();
     }
 
     public static @Nullable MetalAttraction attract(ItemEntity item) {
