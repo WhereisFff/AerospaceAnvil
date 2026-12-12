@@ -44,7 +44,7 @@ abstract class ServerLevelPlotMixin implements MagnetIndex {
         for (BlockPos pos : this.aerospace$activeMagnets.toArray(BlockPos[]::new)) {
             ServerSubLevel subLevel = this.getSubLevel();
             if (MagnetCapture.isActive(subLevel.getLevel().getBlockState(pos))) {
-                MagnetCapture.attract(subLevel, pos);
+                MagnetCapture.attract(subLevel.getLevel(), pos, subLevel);
             } else {
                 this.aerospace$activeMagnets.remove(pos);
             }

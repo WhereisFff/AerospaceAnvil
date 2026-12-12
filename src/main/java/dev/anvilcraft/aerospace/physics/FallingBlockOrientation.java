@@ -1,5 +1,6 @@
 package dev.anvilcraft.aerospace.physics;
 
+import net.minecraft.core.Direction;
 import org.joml.Quaternionf;
 
 /**
@@ -9,4 +10,9 @@ public interface FallingBlockOrientation {
     Quaternionf aerospace$getOrientation();
 
     void aerospace$setOrientation(Quaternionf orientation);
+
+    /** 接触方向独立于模型，铁砧落成方块后仍需按实际支撑面处理砸制事件。 */
+    Direction aerospace$support();
+
+    void aerospace$setSupport(Direction direction);
 }

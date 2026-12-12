@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "anvilcraft:sliding_block"
+    "anvilcraft:sliding_block",
+    "anvilcraft:cauldron_outlet",
+    "anvilcraft:magnetized_node"
   ]
 }

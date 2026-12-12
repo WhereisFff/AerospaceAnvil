@@ -1,5 +1,8 @@
 package dev.anvilcraft.aerospace.magnet;
 
+import dev.anvilcraft.aerospace.compat.ShipCoordinates;
+import dev.anvilcraft.aerospace.compat.StructureVolume;
+import dev.anvilcraft.aerospace.mixin.accessor.FallingBlockAccess;
 import dev.anvilcraft.aerospace.physics.FallingBlockPhysics;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.entity.IAnvilCraftEntityExtension;
@@ -8,8 +11,6 @@ import dev.dubhe.anvilcraft.init.block.ModBlockTags;
 import dev.dubhe.anvilcraft.util.MagnetUtil;
 import dev.dubhe.anvilcraft.util.TriggerUtil;
 import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.api.math.LevelReusedVectors;
-import dev.ryanhcode.sable.api.math.OrientedBoundingBox3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
@@ -21,8 +22,6 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Quaterniond;
-import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -38,9 +37,8 @@ public final class MagnetCapture {
         return state.getBlock() instanceof MagnetBlock && !state.getValue(MagnetBlock.LIT);
     }
 
-    public static void attract(ServerSubLevel subLevel, BlockPos magnetPos) {
-        ServerLevel level = subLevel.getLevel();
-        if (subLevel.isRemoved() || !isActive(level.getBlockState(magnetPos))) {
+    public static void attract(ServerLevel level, BlockPos magnetPos, @Nullable ServerSubLevel subLevel) {
+        if (subLevel != null && subLevel.isRemoved() || !isActive(level.getBlockState(magnetPos))) {
             return;
         }
         BlockPos destination = magnetPos.below();
@@ -54,13 +52,16 @@ public final class MagnetCapture {
         AABB column = new AABB(destination).expandTowards(0, 1 - distance, 0);
         List<FallingBlockEntity> entities = level.getEntitiesOfClass(
             FallingBlockEntity.class, column, entity -> entity.isAlive()
+                && !((FallingBlockAccess) entity).aerospace$cancelDrop()
                 && !(entity instanceof IAnvilCraftEntityExtension) && isMagneticAnvil(entity.getBlockState())
         );
-        @Nullable CaptureGeometry geometry = null;
         for (int offset = 1; offset <= distance; offset++) {
             BlockPos pos = magnetPos.below(offset);
             BlockState state = level.getBlockState(pos);
             if (isMagneticAnvil(state)) {
+                if (obstructed(level, subLevel, destination, pos)) {
+                    return;
+                }
                 level.destroyBlock(destination, true);
                 level.setBlockAndUpdate(destination, state);
                 level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
@@ -68,19 +69,23 @@ public final class MagnetCapture {
                 TriggerUtil.liftingAnvil(level, pos);
                 return;
             }
+            StructureVolume cell = null;
             for (FallingBlockEntity entity : entities) {
-                if (!entity.isAlive()) {
+                SubLevel owner = Sable.HELPER.getContaining(entity);
+                if (!entity.isAlive() || owner != null && owner != subLevel) {
                     continue;
                 }
-                if (geometry == null) {
-                    geometry = new CaptureGeometry();
+                if (cell == null) {
+                    cell = new StructureVolume(level, magnetPos, new AABB(pos));
                 }
-                if (!geometry.intersects(subLevel, pos, entity)) {
+                if (!cell.intersects(entity)) {
                     continue;
                 }
-                final Vec3 start = Sable.HELPER.getContaining(entity) == subLevel
-                    ? entity.position() : subLevel.logicalPose().transformPositionInverse(entity.position());
-                BlockState capturedState = Sable.HELPER.getContaining(entity) == subLevel
+                if (obstructed(level, subLevel, destination, pos)) {
+                    return;
+                }
+                final Vec3 start = ShipCoordinates.position(entity, subLevel, entity.position());
+                BlockState capturedState = owner == subLevel
                     ? entity.getBlockState() : FallingBlockPhysics.stateForPlacement(entity, subLevel);
                 // 邻居更新会再次触发其他磁铁，先移除实体可避免同一铁砧被重复捕获。
                 entity.discard();
@@ -100,34 +105,19 @@ public final class MagnetCapture {
         return state.is(BlockTags.ANVIL) && !state.is(ModBlockTags.NON_MAGNETIC);
     }
 
-    private static final class CaptureGeometry {
-        private final LevelReusedVectors vectors = new LevelReusedVectors();
-        private final OrientedBoundingBox3d captureBox = new OrientedBoundingBox3d(this.vectors);
-        private final OrientedBoundingBox3d entityBox = new OrientedBoundingBox3d(this.vectors);
-
-        private boolean intersects(ServerSubLevel subLevel, BlockPos pos, FallingBlockEntity entity) {
-            SubLevel containing = Sable.HELPER.getContaining(entity);
-            AABB bounds = entity.getBoundingBox();
-            if (containing == subLevel) {
-                return bounds.intersects(new AABB(pos));
+    private static boolean obstructed(ServerLevel level, @Nullable SubLevel owner, BlockPos top, BlockPos bottom) {
+        // 只有找到候选铁砧才检查外部遮挡，避免每个磁铁每刻遍历整个世界吸附柱。
+        AABB bounds = AABB.encapsulatingFullBlocks(top, bottom).deflate(1.0E-6);
+        StructureVolume column = new StructureVolume(level, top, bounds);
+        for (BlockPos pos : column.blocks()) {
+            if (Sable.HELPER.getContaining(level, pos) == owner) {
+                continue;
             }
-            if (containing != null) {
-                return false;
+            BlockState state = level.getBlockState(pos);
+            if (!state.isAir() && !(state.getBlock() instanceof LiquidBlock)) {
+                return true;
             }
-            Vec3 center = subLevel.logicalPose().transformPosition(pos.getCenter());
-            this.captureBox.set(
-                new Vector3d(center.x, center.y, center.z),
-                subLevel.logicalPose().scale(),
-                subLevel.logicalPose().orientation()
-            );
-            Vec3 entityCenter = bounds.getCenter();
-            this.entityBox.set(
-                new Vector3d(entityCenter.x, entityCenter.y, entityCenter.z),
-                new Vector3d(bounds.getXsize(), bounds.getYsize(), bounds.getZsize()),
-                new Quaterniond()
-            );
-            // Sable 的查询只使用旋转后的外包 AABB；分离轴检测排除旋转吸附柱外的候选实体。
-            return OrientedBoundingBox3d.sat(this.captureBox, this.entityBox).lengthSquared() > 0;
         }
+        return false;
     }
 }

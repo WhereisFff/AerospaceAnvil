@@ -1,6 +1,13 @@
 repositories {
     mavenCentral()
     maven {
+        name = 'Cjsah Maven'
+        url = 'https://server.cjsah.net:1002/maven/releases/'
+        content {
+            includeGroup 'dev.anvilcraft.lib'
+        }
+    }
+    maven {
         name = 'RyanHCode'
         url = 'https://maven.ryanhcode.dev/releases'
         content {

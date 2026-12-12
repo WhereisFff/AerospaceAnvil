@@ -8,15 +8,19 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockCollisions;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -38,13 +42,27 @@ public final class StructureVolume {
     }
 
     public <T extends Entity> List<T> filter(List<T> entities) {
-        return entities.stream().filter(entity -> this.intersects(entity.getBoundingBox(), Sable.HELPER.getContaining(entity)))
-            .distinct().toList();
+        return entities.stream().filter(this::intersects).distinct().toList();
+    }
+
+    public boolean touchesBlock(Entity entity, BlockPos pos) {
+        return this.touchesShape(this.level.getBlockState(pos).getCollisionShape(this.level, pos, CollisionContext.of(entity)), pos);
+    }
+
+    public boolean touchesShape(VoxelShape shape, BlockPos pos) {
+        SubLevel frame = Sable.HELPER.getContaining(this.level, pos);
+        return shape.toAabbs().stream().anyMatch(part -> this.intersects(part.move(pos), frame));
     }
 
     public Iterable<BlockPos> blocks() {
+        return this.blocks(true);
+    }
+
+    public Iterable<BlockPos> blocks(boolean includeWorld) {
         Set<BlockPos> result = new LinkedHashSet<>();
-        this.collectBlocks(null, this.worldBounds, result);
+        if (includeWorld) {
+            this.collectBlocks(null, this.worldBounds, result);
+        }
         if (this.source != null) {
             this.collectBlocks(this.source, this.localBounds, result);
         }
@@ -56,6 +74,35 @@ public final class StructureVolume {
             }
         }
         return result;
+    }
+
+    @Nullable BlockPos firstBlockCollision(Entity entity) {
+        BlockPos hit = this.firstBlockCollision(entity, this.worldBounds, null);
+        if (hit != null) {
+            return hit;
+        }
+        for (SubLevel frame : Sable.HELPER.getAllIntersecting(this.level, new BoundingBox3d(this.worldBounds))) {
+            AABB local = new BoundingBox3d(this.worldBounds).transformInverse(frame.logicalPose(), new BoundingBox3d()).toMojang();
+            hit = this.firstBlockCollision(entity, local, frame);
+            if (hit != null) {
+                return hit;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable BlockPos firstBlockCollision(Entity entity, AABB bounds, @Nullable SubLevel frame) {
+        var collisions = new BlockCollisions<>(this.level, entity, bounds, false,
+            (pos, shape) -> Map.entry(pos.immutable(), shape));
+        while (collisions.hasNext()) {
+            var block = collisions.next();
+            for (AABB part : block.getValue().toAabbs()) {
+                if (this.intersects(part, frame)) {
+                    return block.getKey();
+                }
+            }
+        }
+        return null;
     }
 
     private void collectBlocks(@Nullable SubLevel frame, AABB bounds, Set<BlockPos> result) {
@@ -70,7 +117,15 @@ public final class StructureVolume {
         }
     }
 
-    private boolean intersects(AABB bounds, @Nullable SubLevel frame) {
+    public AABB worldBounds() {
+        return this.worldBounds;
+    }
+
+    public boolean intersects(Entity entity) {
+        return this.intersects(entity.getBoundingBox(), Sable.HELPER.getContaining(entity));
+    }
+
+    public boolean intersects(AABB bounds, @Nullable SubLevel frame) {
         if (frame == this.source) {
             return this.localBounds.intersects(bounds);
         }

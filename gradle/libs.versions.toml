@@ -2,7 +2,8 @@
 minecraft = "1.21.1"
 neoForge = "21.1.241"
 modDevGradle = "2.0.147"
-anvilcraft = "9O2rbeiA"
+anvilcraft = "1.21.1-1.6.1+build.3216"
+anvillib = "2.0.1+snapshot.714"
 sable = "fg9dTRz9"
 sableCompanion = "1.6.0"
 create = "UjX6dr61"
@@ -11,6 +12,8 @@ jspecify = "1.0.0"
 checkstyle = "13.6.0"
 
 [libraries]
+anvillib-recipe = { group = "dev.anvilcraft.lib", name = "anvillib-recipe-neoforge-1.21.1", version.ref = "anvillib" }
+anvillib-network = { group = "dev.anvilcraft.lib", name = "anvillib-network-neoforge-1.21.1", version.ref = "anvillib" }
 anvilcraft = { group = "maven.modrinth", name = "anvilcraft", version.ref = "anvilcraft" }
 sable = { group = "maven.modrinth", name = "sable", version.ref = "sable" }
 sable-companion = { group = "dev.ryanhcode.sable-companion", name = "sable-companion-common-1.21.1", version.ref = "sableCompanion" }
