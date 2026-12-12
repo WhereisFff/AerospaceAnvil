@@ -7,6 +7,7 @@ issueTrackerURL = "https://github.com/WhereisFff/AerospaceAnvil/issues"
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
+logoFile = "icon.png"
 displayURL = "https://github.com/WhereisFff/AerospaceAnvil"
 authors = "WhereisFff"
 description = '''航空级铁砧让铁砧工艺的砸制、物流、激光、电网、引力、建造与传送系统支持 Sable 动态结构。'''
