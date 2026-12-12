@@ -1,7 +1,5 @@
 package dev.anvilcraft.aerospace.mixin;
 
-import com.google.common.collect.LinkedHashMultiset;
-import com.google.common.collect.Multiset;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -22,6 +20,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,6 +33,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +52,7 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
     @Unique
     private final Map<BlockPos, @Nullable UUID> aerospace$owners = new HashMap<>();
     @Unique
-    private final Multiset<UUID> aerospace$frames = LinkedHashMultiset.create();
+    private final Map<UUID, LinkedHashSet<BlockPos>> aerospace$frames = new LinkedHashMap<>();
     @Unique
     private final Set<BlockPos> aerospace$pending = new LinkedHashSet<>();
     @Unique
@@ -70,7 +70,7 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
         if (this.sourcesById.containsKey(source) && !owner.equals(this.aerospace$owners.get(source))) {
             this.aerospace$forget(source);
             this.aerospace$owners.put(source, owner);
-            this.aerospace$frames.add(owner);
+            this.aerospace$frames.computeIfAbsent(owner, ignored -> new LinkedHashSet<>()).add(source);
         }
     }
 
@@ -118,7 +118,11 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
         if (id == null) {
             this.aerospace$pending.remove(pos);
         } else {
-            this.aerospace$frames.remove(id);
+            var sources = this.aerospace$frames.get(id);
+            sources.remove(pos);
+            if (sources.isEmpty()) {
+                this.aerospace$frames.remove(id);
+            }
         }
     }
 
@@ -137,6 +141,9 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
 
     @WrapMethod(method = "sourcesAlong")
     private Collection<GravitySource> aerospace$along(Vec3 start, Vec3 end, Operation<Collection<GravitySource>> original) {
+        if (this.sourcesById.isEmpty()) {
+            return List.of();
+        }
         Collection<GravitySource> sources = original.call(start, end);
         Level level = this.aerospace$level;
         if (level == null) {
@@ -163,22 +170,12 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
         @Nullable Function<@Nullable SubLevel, Collection<GravitySource>> ray
     ) {
         Level level = this.aerospace$level;
-        if (level == null) {
+        if (level == null || this.sourcesById.isEmpty()) {
             return sources;
         }
         SubLevel frame = Sable.HELPER.getContaining(level, point);
         if (frame == null && this.aerospace$owners.isEmpty()) {
             return sources;
-        }
-        if (frame == null && this.aerospace$owners.size() == 1 && this.aerospace$pending.isEmpty() && sources.isEmpty()) {
-            // 单源不必投影查询范围和访问区块索引，直接变换唯一的引力中心。
-            var entry = this.aerospace$owners.entrySet().iterator().next();
-            var ship = Sable.HELPER.getContaining(level, entry.getKey());
-            if (ship == null || ship.isRemoved() || !ship.getUniqueId().equals(entry.getValue())) {
-                return sources;
-            }
-            var source = this.aerospace$projectSource(this.sourcesById.get(entry.getKey()), ship, null, point, box);
-            return source == null ? sources : List.of(source);
         }
         var container = SubLevelContainer.getContainer(level);
         if (container == null) {
@@ -188,31 +185,59 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
             this.aerospace$lastBind = level.getGameTime();
             this.aerospace$resolvePending(level);
         }
+        boolean singleShip = frame == null && sources.isEmpty() && this.aerospace$frames.size() == 1;
         Vec3 worldPoint = ShipCoordinates.world(frame, point);
         AABB worldBox = ray == null && frame != null && box != null
-            ? new BoundingBox3d(box).transform(frame.logicalPose(), new BoundingBox3d()).toMojang() : box;
+            ? new BoundingBox3d(box).transform(frame.logicalPose()).toMojang() : box;
         var result = new ArrayList<GravitySource>(sources.size());
-        Collection<GravitySource> world = frame == null ? sources
-            : ray == null ? this.aerospace$candidates(worldPoint, worldBox) : ray.apply(null);
+        Collection<GravitySource> world = sources;
+        if (frame != null) {
+            world = ray != null ? ray.apply(null) : worldBox != null ? this.aerospace$candidates(worldBox)
+                : this.aerospace$chunk(worldPoint.x, worldPoint.z);
+        }
         for (var source : world) {
             if (!this.aerospace$owners.containsKey(source.id())) {
                 Vec3 center = ShipCoordinates.local(frame, source.center());
                 result.add(frame == null ? source : new GravitySource(source.id(), center, source.type()));
             }
         }
-        // 每艘船只逆变换一次查询范围，再复用铁砧工艺按引力半径建立的区块索引。
-        for (UUID id : this.aerospace$frames.elementSet()) {
+        var local = new Vector3d();
+        for (var entry : this.aerospace$frames.entrySet()) {
+            UUID id = entry.getKey();
             SubLevel owner = container.getSubLevel(id);
             if (owner == null || owner.isRemoved()) {
+                continue;
+            }
+            if (frame != owner && entry.getValue().size() == 1) {
+                var source = this.sourcesById.get(entry.getValue().getFirst());
+                var projected = this.aerospace$projectSource(source, owner, frame, point, box, local);
+                if (singleShip) {
+                    return projected == null ? sources : List.of(projected);
+                }
+                if (projected != null) {
+                    result.add(projected);
+                }
+                continue;
+            }
+            // 源船缩小时，局部区块索引的覆盖半径也会缩小，需在采样点所属坐标系内检查引力半径。
+            if (frame != owner && aerospace$compressed(owner)) {
+                for (BlockPos pos : entry.getValue()) {
+                    var projected = this.aerospace$projectSource(this.sourcesById.get(pos), owner, frame, point, box, local);
+                    if (projected != null) {
+                        result.add(projected);
+                    }
+                }
                 continue;
             }
             Collection<GravitySource> nearby = sources;
             if (frame != owner && ray != null) {
                 nearby = ray.apply(owner);
+            } else if (frame != owner && worldBox == null) {
+                owner.logicalPose().transformPositionInverse(local.set(worldPoint.x, worldPoint.y, worldPoint.z));
+                nearby = this.aerospace$chunk(local.x, local.z);
             } else if (frame != owner) {
-                AABB localBox = worldBox == null ? null : new BoundingBox3d(worldBox)
-                    .transformInverse(owner.logicalPose(), new BoundingBox3d()).toMojang();
-                nearby = this.aerospace$candidates(ShipCoordinates.local(owner, worldPoint), localBox);
+                AABB localBox = new BoundingBox3d(worldBox).transformInverse(owner.logicalPose()).toMojang();
+                nearby = this.aerospace$candidates(localBox);
             }
             for (var source : nearby) {
                 if (!id.equals(this.aerospace$owners.get(source.id()))) {
@@ -222,13 +247,22 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
                     result.add(source);
                     continue;
                 }
-                var projected = this.aerospace$projectSource(source, owner, frame, point, box);
+                var projected = this.aerospace$projectSource(source, owner, frame, point, box, local);
+                if (singleShip && nearby.size() == 1) {
+                    return projected == null ? sources : List.of(projected);
+                }
                 if (projected != null) {
                     result.add(projected);
                 }
             }
         }
-        return result;
+        return result.isEmpty() ? List.of() : result;
+    }
+
+    @Unique
+    private static boolean aerospace$compressed(SubLevel ship) {
+        var scale = ship.logicalPose().scale();
+        return Math.abs(scale.x()) < 1 || Math.abs(scale.z()) < 1;
     }
 
     @Unique
@@ -241,7 +275,7 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
             }
             UUID id = ship.getUniqueId();
             this.aerospace$owners.put(pos, id);
-            this.aerospace$frames.add(id);
+            this.aerospace$frames.computeIfAbsent(id, ignored -> new LinkedHashSet<>()).add(pos);
             confirmed.put(pos, id);
             return true;
         });
@@ -255,24 +289,43 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
 
     @Unique
     private @Nullable GravitySource aerospace$projectSource(
-        GravitySource source, SubLevel owner, @Nullable SubLevel frame, Vec3 point, @Nullable AABB box
+        GravitySource source, SubLevel owner, @Nullable SubLevel frame, Vec3 point, @Nullable AABB box, Vector3d local
     ) {
-        Vec3 center = ShipCoordinates.local(frame, ShipCoordinates.world(owner, source.center()));
-        double distance = box == null ? point.distanceToSqr(center) : box.distanceToSqr(center);
+        Vec3 origin = source.center();
+        owner.logicalPose().transformPosition(local.set(origin.x, origin.y, origin.z));
+        if (frame != null) {
+            frame.logicalPose().transformPositionInverse(local);
+        }
         double radius = source.type().radius();
-        return distance <= radius * radius ? new GravitySource(source.id(), center, source.type()) : null;
+        if (box == null && point.distanceToSqr(local.x, local.y, local.z) > radius * radius) {
+            return null;
+        }
+        Vec3 center = new Vec3(local.x, local.y, local.z);
+        return box == null || box.distanceToSqr(center) <= radius * radius ? new GravitySource(source.id(), center, source.type()) : null;
     }
 
     @Unique
-    private Collection<GravitySource> aerospace$candidates(Vec3 point, @Nullable AABB bounds) {
-        if (bounds == null) {
-            long chunk = ChunkPos.asLong(Mth.floor(point.x) >> 4, Mth.floor(point.z) >> 4);
-            return this.sourcesByChunk.getOrDefault(chunk, Set.of());
+    private Collection<GravitySource> aerospace$chunk(double x, double z) {
+        long chunk = ChunkPos.asLong(Mth.floor(x) >> 4, Mth.floor(z) >> 4);
+        return this.sourcesByChunk.getOrDefault(chunk, Set.of());
+    }
+
+    @Unique
+    private Collection<GravitySource> aerospace$candidates(AABB bounds) {
+        int minX = Mth.floor(bounds.minX) >> 4;
+        int minZ = Mth.floor(bounds.minZ) >> 4;
+        int maxX = Mth.floor(bounds.maxX) >> 4;
+        int maxZ = Mth.floor(bounds.maxZ) >> 4;
+        if (minX == maxX && minZ == maxZ) {
+            return this.sourcesByChunk.getOrDefault(ChunkPos.asLong(minX, minZ), Set.of());
         }
         Set<GravitySource> candidates = new LinkedHashSet<>();
-        for (int x = Mth.floor(bounds.minX) >> 4; x <= Mth.floor(bounds.maxX) >> 4; x++) {
-            for (int z = Mth.floor(bounds.minZ) >> 4; z <= Mth.floor(bounds.maxZ) >> 4; z++) {
-                candidates.addAll(this.sourcesByChunk.getOrDefault(ChunkPos.asLong(x, z), Set.of()));
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                var nearby = this.sourcesByChunk.get(ChunkPos.asLong(x, z));
+                if (nearby != null) {
+                    candidates.addAll(nearby);
+                }
             }
         }
         return candidates;

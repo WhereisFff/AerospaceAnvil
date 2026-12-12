@@ -33,7 +33,8 @@ public final class StructureGravity {
         if (container == null) {
             return;
         }
-        if (!(GravityFieldsAccess.aerospace$fields().get(level) instanceof GravityIndexAccess fields)) {
+        if (!(GravityFieldsAccess.aerospace$fields().get(level) instanceof GravityIndexAccess fields)
+            || fields.aerospace$sourcesById().isEmpty()) {
             return;
         }
         // 局部引力沿用 Sable 的基准强度，零重力维度中的天体仍可产生引力。

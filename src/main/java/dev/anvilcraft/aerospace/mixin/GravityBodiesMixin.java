@@ -32,6 +32,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 
 @Mixin(value = GravityManager.GravitySourceManager.class, remap = false)
 abstract class GravityBodiesMixin {
@@ -44,6 +45,9 @@ abstract class GravityBodiesMixin {
     ) {
         // 实体的边缘可以先碰到球面。长斜线分段查区块，避免遍历整片对角矩形。
         var fields = (GravityIndexAccess) index;
+        if (fields.aerospace$sourcesById().isEmpty()) {
+            return List.of();
+        }
         int count = Mth.ceil(movement.length() / 16);
         if (count <= 1) {
             return fields.aerospace$sourcesIntersecting(box.expandTowards(movement));
