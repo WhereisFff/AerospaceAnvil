@@ -31,8 +31,12 @@ public final class StructureVolume {
     private @Nullable Geometry geometry;
 
     public StructureVolume(Level level, BlockPos origin, AABB bounds) {
+        this(level, bounds, Sable.HELPER.getContaining(level, origin));
+    }
+
+    StructureVolume(Level level, AABB bounds, @Nullable SubLevel source) {
         this.level = level;
-        this.source = Sable.HELPER.getContaining(level, origin);
+        this.source = source;
         this.localBounds = bounds;
     }
 

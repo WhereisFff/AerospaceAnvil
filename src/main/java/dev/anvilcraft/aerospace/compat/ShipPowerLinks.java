@@ -5,8 +5,11 @@ import dev.dubhe.anvilcraft.api.power.DynamicPowerComponent;
 import dev.dubhe.anvilcraft.api.power.IPowerComponent;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.SubLevel;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
@@ -17,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import org.joml.Matrix4d;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -34,12 +38,14 @@ import java.util.function.LongConsumer;
 public final class ShipPowerLinks {
     private static final Map<ServerLevel, ShipPowerLinks> LEVELS = new HashMap<>();
     private final Map<IPowerComponent, SubLevel> ships = new HashMap<>();
+    private final Map<IPowerComponent, SubLevel> detached = new HashMap<>();
     private final Set<DynamicPowerComponent> pendingLoads = new HashSet<>();
     private final Map<IPowerComponent, AABB> shoreBounds = new HashMap<>();
-    private final Map<Long, Set<IPowerComponent>> shoreChunks = new HashMap<>();
-    private final Map<SubLevel, Pose3d> poses = new HashMap<>();
-    private final Map<Long, Map<SubLevel, List<IPowerComponent>>> movingChunks = new HashMap<>();
-    private Map<IPowerComponent, Set<IPowerComponent>> neighbors = Map.of();
+    private final Long2ObjectOpenHashMap<Set<IPowerComponent>> shoreChunks = new Long2ObjectOpenHashMap<>();
+    private final Map<SubLevel, Frame> frames = new HashMap<>();
+    private Frame[] indexed = new Frame[0];
+    private final Long2ObjectOpenHashMap<Map<SubLevel, List<IPowerComponent>>> movingChunks = new Long2ObjectOpenHashMap<>();
+    private Map<IPowerComponent, Set<IPowerComponent>> neighbors = new HashMap<>();
     private boolean changed;
 
     private ShipPowerLinks() {
@@ -53,7 +59,13 @@ public final class ShipPowerLinks {
         SubLevel ship = Sable.HELPER.getContaining(level, component.getPos());
         if (ship != null) {
             if (links.ships.put(component, ship) != ship) {
-                links.changed = true;
+                // 拆网与并网会在同一电力刻重新登记同一元件，只需更新原船的范围。
+                Frame frame = links.frames.get(ship);
+                if (links.detached.remove(component) == ship && frame != null) {
+                    frame.changed = true;
+                } else {
+                    links.changed = true;
+                }
             }
         } else if (!links.shoreBounds.containsKey(component)) {
             AABB bounds = component.getShape();
@@ -68,7 +80,10 @@ public final class ShipPowerLinks {
         if (links == null) {
             return;
         }
-        links.changed |= links.ships.remove(component) != null;
+        SubLevel ship = links.ships.remove(component);
+        if (ship != null) {
+            links.detached.put(component, ship);
+        }
         AABB bounds = links.shoreBounds.remove(component);
         if (bounds != null) {
             links.changed = true;
@@ -87,7 +102,11 @@ public final class ShipPowerLinks {
         if (links == null) {
             return false;
         }
-        for (IPowerComponent neighbor : links.neighbors.getOrDefault(component, Set.of())) {
+        Set<IPowerComponent> neighbors = links.neighbors.get(component);
+        if (neighbors == null) {
+            return false;
+        }
+        for (IPowerComponent neighbor : neighbors) {
             if (neighbor.getGrid() == grid) {
                 return true;
             }
@@ -101,7 +120,8 @@ public final class ShipPowerLinks {
         if (links == null || level == null) {
             return nativeOverlap;
         }
-        if (links.neighbors.getOrDefault(from, Set.of()).contains(to)) {
+        Set<IPowerComponent> neighbors = links.neighbors.get(from);
+        if (neighbors != null && neighbors.contains(to)) {
             return true;
         }
         return nativeOverlap && (links.ships.isEmpty()
@@ -130,10 +150,20 @@ public final class ShipPowerLinks {
             return false;
         }
         long key = ChunkPos.asLong(Mth.floor(point.x) >> 4, Mth.floor(point.z) >> 4);
-        for (var entry : links.movingChunks.getOrDefault(key, Map.of()).entrySet()) {
-            Vec3 local = ShipCoordinates.local(entry.getKey(), point);
+        var chunk = links.movingChunks.get(key);
+        if (chunk == null) {
+            return false;
+        }
+        for (var entry : chunk.entrySet()) {
+            Vec3 local = null;
             for (IPowerComponent component : entry.getValue()) {
-                if (component.getGrid() == grid && component.getShape().contains(local)) {
+                if (component.getGrid() != grid || component instanceof BlockEntity entity && entity.isRemoved()) {
+                    continue;
+                }
+                if (local == null) {
+                    local = ShipCoordinates.local(entry.getKey(), point);
+                }
+                if (component.getShape().contains(local)) {
                     return true;
                 }
             }
@@ -146,6 +176,7 @@ public final class ShipPowerLinks {
         if (links == null || links.ships.isEmpty()) {
             return false;
         }
+        StructureVolume area = null;
         int maxX = Mth.floor(box.maxX) >> 4;
         int maxZ = Mth.floor(box.maxZ) >> 4;
         for (int x = Mth.floor(box.minX) >> 4; x <= maxX; x++) {
@@ -154,10 +185,15 @@ public final class ShipPowerLinks {
                 if (chunk == null) {
                     continue;
                 }
-                for (List<IPowerComponent> components : chunk.values()) {
-                    for (IPowerComponent component : components) {
-                        if (component.getGrid() == grid && new StructureVolume(grid.getLevel(), component.getPos(),
-                            component.getShape()).intersects(box, null)) {
+                for (var entry : chunk.entrySet()) {
+                    for (IPowerComponent component : entry.getValue()) {
+                        if (component.getGrid() != grid || component instanceof BlockEntity entity && entity.isRemoved()) {
+                            continue;
+                        }
+                        if (area == null) {
+                            area = new StructureVolume(grid.getLevel(), box, null);
+                        }
+                        if (area.intersects(component.getShape(), entry.getKey())) {
                             return true;
                         }
                     }
@@ -183,74 +219,183 @@ public final class ShipPowerLinks {
     }
 
     private void refresh(ServerLevel level) {
-        if (this.ships.isEmpty() && this.neighbors.isEmpty()) {
-            this.poses.clear();
+        if (!this.detached.isEmpty()) {
+            this.changed = true;
+            this.detached.clear();
+        }
+        if (this.ships.isEmpty()) {
+            if (this.indexed.length == 0) {
+                return;
+            }
+            this.frames.clear();
+            this.indexed = new Frame[0];
+            this.neighbors.clear();
             this.movingChunks.clear();
+            this.changed = false;
             return;
         }
+        List<Frame> moving = this.movingFrames();
+        if (moving.isEmpty()) {
+            return;
+        }
+        this.refreshLinks(level, moving);
+    }
+
+    private List<Frame> movingFrames() {
         if (this.changed) {
-            Set<SubLevel> frames = new HashSet<>(this.ships.values());
-            this.poses.keySet().retainAll(frames);
-            for (SubLevel frame : frames) {
-                this.poses.computeIfAbsent(frame, ignored -> new Pose3d(frame.logicalPose()));
+            this.frames.clear();
+            this.ships.forEach((component, ship) -> this.frames.computeIfAbsent(ship, Frame::new).components.add(component));
+            this.indexed = this.frames.values().toArray(Frame[]::new);
+            this.changed = false;
+            return List.of(this.indexed);
+        }
+        List<Frame> moving = List.of();
+        for (Frame frame : this.indexed) {
+            if (frame.moved()) {
+                if (moving.isEmpty()) {
+                    moving = new ArrayList<>();
+                }
+                moving.add(frame);
             }
         }
-        boolean dirty = this.changed;
-        this.changed = false;
-        for (var entry : this.poses.entrySet()) {
-            SubLevel frame = entry.getKey();
-            Pose3d pose = frame.logicalPose();
-            Pose3d previous = entry.getValue();
-            if (frame.isRemoved() || !previous.position().equals(pose.position()) || !previous.orientation().equals(pose.orientation())
-                || !previous.rotationPoint().equals(pose.rotationPoint()) || !previous.scale().equals(pose.scale())) {
-                previous.set(pose);
-                dirty = true;
-            }
-        }
-        if (!dirty) {
-            return;
-        }
-        Map<IPowerComponent, Set<IPowerComponent>> next = new HashMap<>();
-        this.movingChunks.clear();
-        List<IPowerComponent> unloaded = new ArrayList<>();
-        for (var entry : this.ships.entrySet()) {
-            IPowerComponent component = entry.getKey();
-            if (entry.getValue().isRemoved() || component instanceof BlockEntity entity && entity.isRemoved()) {
-                unloaded.add(component);
-                continue;
-            }
-            SubLevel owner = entry.getValue();
-            StructureVolume area = new StructureVolume(level, component.getPos(), component.getShape());
-            Set<IPowerComponent> nearby = new HashSet<>();
-            // 只与先登记的其他船比较，每对元件只做一次精确相交检查。
-            chunks(area.worldBounds(), key -> {
-                nearby.addAll(this.shoreChunks.getOrDefault(key, Set.of()));
-                var chunk = this.movingChunks.computeIfAbsent(key, ignored -> new HashMap<>());
-                chunk.forEach((frame, components) -> {
-                    if (frame != owner) {
-                        nearby.addAll(components);
+        return moving;
+    }
+
+    private void refreshLinks(ServerLevel level, List<Frame> moving) {
+        // 先移除所有移动船的旧范围，随后每艘船只需与静止船及已更新的船比较。
+        boolean rebuild = moving.size() == this.frames.size();
+        if (rebuild) {
+            this.movingChunks.clear();
+        } else {
+            for (Frame frame : moving) {
+                frame.chunks.forEach((long key) -> {
+                    var chunk = this.movingChunks.get(key);
+                    chunk.remove(frame.ship);
+                    if (chunk.isEmpty()) {
+                        this.movingChunks.remove(key);
                     }
                 });
-                chunk.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(component);
-            });
-            for (IPowerComponent other : nearby) {
-                if (area.intersects(other.getShape(), this.ships.get(other))) {
-                    next.computeIfAbsent(component, ignored -> new HashSet<>()).add(other);
-                    next.computeIfAbsent(other, ignored -> new HashSet<>()).add(component);
-                }
             }
         }
-        Map<IPowerComponent, Set<IPowerComponent>> previousLinks = this.neighbors;
-        this.neighbors = next;
+        Map<IPowerComponent, Set<IPowerComponent>> next = new HashMap<>();
+        Set<IPowerComponent> nearby = new HashSet<>();
+        List<IPowerComponent> unloaded = new ArrayList<>();
+        for (Frame frame : moving) {
+            frame.chunks.clear();
+            for (IPowerComponent component : frame.components) {
+                if (frame.ship.isRemoved() || component instanceof BlockEntity entity && entity.isRemoved()) {
+                    unloaded.add(component);
+                    continue;
+                }
+                this.index(level, frame, component, nearby, next);
+            }
+        }
+        Set<IPowerComponent> affected = this.updateLinks(moving, next, rebuild);
         for (IPowerComponent component : unloaded) {
             this.ships.remove(component);
             this.changed = true;
             PowerGrid.removeComponent(component);
         }
+        if (!affected.isEmpty()) {
+            this.reconnect(affected);
+        }
+    }
+
+    private void index(ServerLevel level, Frame frame, IPowerComponent component, Set<IPowerComponent> nearby,
+        Map<IPowerComponent, Set<IPowerComponent>> next) {
+        AABB bounds = component.getShape();
+        var world = new BoundingBox3d(bounds).transform(frame.matrix);
+        nearby.clear();
+        int maxX = Mth.floor(world.maxX) >> 4;
+        int maxZ = Mth.floor(world.maxZ) >> 4;
+        for (int x = Mth.floor(world.minX) >> 4; x <= maxX; x++) {
+            for (int z = Mth.floor(world.minZ) >> 4; z <= maxZ; z++) {
+                long key = ChunkPos.asLong(x, z);
+                Set<IPowerComponent> shore = this.shoreChunks.get(key);
+                if (shore != null) {
+                    nearby.addAll(shore);
+                }
+                var chunk = this.movingChunks.computeIfAbsent(key, ignored -> new HashMap<>());
+                var own = chunk.computeIfAbsent(frame.ship, ignored -> new ArrayList<>());
+                if (chunk.size() > 1) {
+                    for (var entry : chunk.entrySet()) {
+                        if (entry.getKey() != frame.ship) {
+                            nearby.addAll(entry.getValue());
+                        }
+                    }
+                }
+                own.add(component);
+                frame.chunks.add(key);
+            }
+        }
+        if (nearby.isEmpty()) {
+            return;
+        }
+        StructureVolume area = new StructureVolume(level, bounds, frame.ship);
+        for (IPowerComponent other : nearby) {
+            if (other instanceof BlockEntity entity && entity.isRemoved()) {
+                continue;
+            }
+            SubLevel owner = this.ships.get(other);
+            AABB shape = other.getShape();
+            if ((owner != null || world.intersects(shape)) && area.intersects(shape, owner)) {
+                next.computeIfAbsent(component, ignored -> new HashSet<>()).add(other);
+                next.computeIfAbsent(other, ignored -> new HashSet<>()).add(component);
+            }
+        }
+    }
+
+    private Set<IPowerComponent> updateLinks(List<Frame> moving, Map<IPowerComponent, Set<IPowerComponent>> next, boolean rebuild) {
+        if (next.isEmpty() && this.neighbors.isEmpty()) {
+            return Set.of();
+        }
+        Set<IPowerComponent> affected = new HashSet<>();
+        for (Frame frame : moving) {
+            for (IPowerComponent component : frame.components) {
+                Set<IPowerComponent> before = this.neighbors.getOrDefault(component, Set.of());
+                Set<IPowerComponent> after = next.getOrDefault(component, Set.of());
+                if (before.equals(after)) {
+                    continue;
+                }
+                affected.add(component);
+                if (rebuild) {
+                    continue;
+                }
+                // 局部更新时，另一端仍可能连接未移动的船，不能整体替换它的邻接表。
+                for (IPowerComponent other : before) {
+                    if (!after.contains(other)) {
+                        Set<IPowerComponent> reverse = this.neighbors.get(other);
+                        reverse.remove(component);
+                        if (reverse.isEmpty()) {
+                            this.neighbors.remove(other);
+                        }
+                        affected.add(other);
+                    }
+                }
+                for (IPowerComponent other : after) {
+                    if (!before.contains(other)) {
+                        this.neighbors.computeIfAbsent(other, ignored -> new HashSet<>()).add(component);
+                        affected.add(other);
+                    }
+                }
+                if (after.isEmpty()) {
+                    this.neighbors.remove(component);
+                } else {
+                    this.neighbors.put(component, after);
+                }
+            }
+        }
+        if (rebuild) {
+            this.neighbors = next;
+        }
+        return affected;
+    }
+
+    private void reconnect(Set<IPowerComponent> affected) {
         // 先让旧图按上游规则拆分，再把移动端加入当前仍相交的网，避免在同一电力刻重复结算。
         Map<PowerGrid, List<IPowerComponent>> grids = new HashMap<>();
-        for (IPowerComponent component : this.ships.keySet()) {
-            if (next.getOrDefault(component, Set.of()).equals(previousLinks.getOrDefault(component, Set.of()))) {
+        for (IPowerComponent component : affected) {
+            if (!this.ships.containsKey(component)) {
                 continue;
             }
             PowerGrid grid = component.getGrid();
@@ -263,6 +408,31 @@ public final class ShipPowerLinks {
             this.pendingLoads.addAll(entry.getKey().getDynamicComponents());
             entry.getKey().remove(components);
             PowerGrid.addComponent(components);
+        }
+    }
+
+    private static final class Frame {
+        private final SubLevel ship;
+        private final Pose3d pose;
+        private final Matrix4d matrix = new Matrix4d();
+        private final List<IPowerComponent> components = new ArrayList<>();
+        private final LongOpenHashSet chunks = new LongOpenHashSet();
+        private boolean changed;
+
+        private Frame(SubLevel ship) {
+            this.ship = ship;
+            this.pose = new Pose3d(ship.logicalPose());
+            this.pose.bakeIntoMatrix(this.matrix);
+        }
+
+        private boolean moved() {
+            Pose3d current = this.ship.logicalPose();
+            if (!this.changed && !this.ship.isRemoved() && ShipCoordinates.samePose(this.pose, current)) {
+                return false;
+            }
+            this.changed = false;
+            this.pose.set(current).bakeIntoMatrix(this.matrix);
+            return true;
         }
     }
 

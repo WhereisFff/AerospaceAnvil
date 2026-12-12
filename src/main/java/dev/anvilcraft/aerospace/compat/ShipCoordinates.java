@@ -2,6 +2,7 @@ package dev.anvilcraft.aerospace.compat;
 
 import dev.anvilcraft.aerospace.physics.FallingBlockPhysics;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,6 +18,11 @@ public final class ShipCoordinates {
 
     public static Vec3 world(@Nullable SubLevel ship, Vec3 point) {
         return ship == null ? point : ship.logicalPose().transformPosition(point);
+    }
+
+    public static boolean samePose(Pose3dc first, Pose3dc second) {
+        return first.position().equals(second.position()) && first.orientation().equals(second.orientation())
+            && first.rotationPoint().equals(second.rotationPoint()) && first.scale().equals(second.scale());
     }
 
     public static boolean sameFrame(Level level, BlockPos first, BlockPos last) {
