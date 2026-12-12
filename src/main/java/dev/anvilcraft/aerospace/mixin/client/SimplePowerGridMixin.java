@@ -2,6 +2,9 @@ package dev.anvilcraft.aerospace.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.anvilcraft.aerospace.client.GridLines;
 import dev.anvilcraft.aerospace.client.ShipRender;
 import dev.anvilcraft.aerospace.compat.StructureVolume;
@@ -20,22 +23,32 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = SimplePowerGrid.class, remap = false)
 abstract class SimplePowerGridMixin {
     @Inject(method = "collideFast", at = @At("HEAD"), cancellable = true)
-    private void aerospace$activeDimension(AABB box, CallbackInfoReturnable<Boolean> cir) {
+    private void aerospace$activeDimension(AABB box, CallbackInfoReturnable<Boolean> cir, @Share("land") LocalBooleanRef land) {
         var level = Minecraft.getInstance().level;
-        if (level == null || !level.dimension().location().toString().equals(((SimplePowerGrid) (Object) this).getLevel())) {
+        var grid = (SimplePowerGrid) (Object) this;
+        if (level == null || !level.dimension().location().toString().equals(grid.getLevel())) {
             cir.setReturnValue(false);
+        } else {
+            land.set(GridLines.aboard(level, grid).isEmpty());
         }
     }
 
     @WrapOperation(method = "collideFast", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/phys/AABB;intersects(Lnet/minecraft/world/phys/AABB;)Z"))
-    private boolean aerospace$clientRange(AABB range, AABB box, Operation<Boolean> original) {
-        var level = Minecraft.getInstance().level;
-        if (level == null || Sable.HELPER.getContaining(level, range.getCenter()) == null) {
+    private boolean aerospace$clientRange(AABB range, AABB box, Operation<Boolean> original, @Share("land") LocalBooleanRef land,
+        @Share("query") LocalRef<StructureVolume> query) {
+        if (land.get()) {
             return original.call(range, box);
         }
-        return new StructureVolume(level, BlockPos.containing(range.getCenter()), range)
-            .intersects(box, Sable.HELPER.getContaining(level, box.getCenter()));
+        var level = Minecraft.getInstance().level;
+        var ship = level == null ? null : Sable.HELPER.getContaining(level, range.getCenter());
+        if (level == null || ship == null) {
+            return original.call(range, box);
+        }
+        if (query.get() == null) {
+            query.set(new StructureVolume(level, BlockPos.containing(box.getCenter()), box));
+        }
+        return query.get().intersects(range, ship);
     }
 
     @Inject(method = "shouldRender", at = @At("RETURN"), cancellable = true)
@@ -47,7 +60,7 @@ abstract class SimplePowerGridMixin {
         }
         int distance = minecraft.options.getEffectiveRenderDistance() * 16;
         SimplePowerGrid grid = (SimplePowerGrid) (Object) this;
-        for (var info : grid.getPowerComponentInfoList()) {
+        for (var info : GridLines.aboard(level, grid)) {
             if (ShipRender.world(level, info.pos().getCenter()).closerThan(camera, distance)) {
                 cir.setReturnValue(true);
                 return;
