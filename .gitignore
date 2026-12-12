@@ -7,3 +7,5 @@ run/
 *.iws
 hs_err_pid*
 replay_pid*
+/docs/validation.md
+/src/gametest/
