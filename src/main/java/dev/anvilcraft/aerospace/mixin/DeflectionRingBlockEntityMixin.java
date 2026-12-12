@@ -171,9 +171,8 @@ abstract class DeflectionRingBlockEntityMixin {
             return false;
         }
         var area = new StructureVolume(entity.level(), entity.blockPosition(), entity.getBoundingBox());
-        for (BlockPos pos : area.blocks(false)) {
-            if (Iterables.contains(indexed, pos) && entity.level().getBlockEntity(pos) instanceof DeflectionRingBlockEntity ring
-                && ring.isWork()) {
+        for (BlockPos pos : area.blocks(false, block -> Iterables.contains(indexed, block))) {
+            if (entity.level().getBlockEntity(pos) instanceof DeflectionRingBlockEntity ring && ring.isWork()) {
                 return true;
             }
         }

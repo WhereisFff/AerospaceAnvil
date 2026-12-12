@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.LightningRodBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -55,7 +56,8 @@ abstract class TeslaTowerBlockEntityMixin {
             return original.call(box);
         }
         var volume = new StructureVolume(level, tower.getBlockPos(), box);
-        return StreamSupport.stream(volume.blocks().spliterator(), false);
+        var rods = volume.blocks(true, pos -> level.getBlockState(pos).getBlock() instanceof LightningRodBlock);
+        return StreamSupport.stream(rods.spliterator(), false);
     }
 
     @ModifyArg(method = "tick", at = @At(value = "INVOKE",

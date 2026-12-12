@@ -75,12 +75,10 @@ public record MetalAttraction(SubLevel ship, BlockPos magnet, Vec3 local) {
         var contact = new StructureVolume(level, item.blockPosition(), item.getBoundingBox().inflate(0.01));
         Vec3 closest = null;
         double distance = Double.POSITIVE_INFINITY;
-        for (BlockPos pos : new StructureVolume(level, item.blockPosition(), area).blocks()) {
+        var nearby = new StructureVolume(level, item.blockPosition(), area);
+        for (BlockPos pos : nearby.blocks(true, block -> MagnetCapture.isActive(level.getBlockState(block)))) {
             var state = level.getBlockState(pos);
             SubLevel ship = Sable.HELPER.getContaining(level, pos);
-            if (!MagnetCapture.isActive(state)) {
-                continue;
-            }
             Vec3 point = ShipCoordinates.local(ship, item.position());
             if (ship != null && state.getBlock() instanceof HollowMagnetBlock && new AABB(pos).contains(point)) {
                 Double factor = MetalItemAccess.aerospace$drag().get(material);
@@ -119,12 +117,12 @@ public record MetalAttraction(SubLevel ship, BlockPos magnet, Vec3 local) {
         return null;
     }
 
-    public static boolean fillAlongMotion(ItemEntity item, Vec3 start, Predicate<BlockPos> fill) {
+    public static boolean fillAlongMotion(ItemEntity item, Vec3 start, Iterable<? extends SubLevel> ships, Predicate<BlockPos> fill) {
         Level level = item.level();
         Vec3 end = item.position();
         List<Crossing> hits = new ArrayList<>();
         trace(level, null, start, end, hits);
-        for (SubLevel ship : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(new AABB(start, end).inflate(0.5)))) {
+        for (SubLevel ship : ships) {
             Vec3 from = ship.lastPose().transformPositionInverse(start);
             Vec3 to = ship.logicalPose().transformPositionInverse(end);
             trace(level, ship, from, to, hits);

@@ -76,7 +76,7 @@ abstract class ItemEntityMixin {
             return;
         }
         var volume = new StructureVolume(item.level(), item.blockPosition(), item.getBoundingBox());
-        for (var pos : volume.blocks(false)) {
+        for (var pos : volume.blocks(false, block -> ChuteBlock.isChuteBlock(item.level().getBlockState(block)))) {
             var state = item.level().getBlockState(pos);
             if (ChuteBlock.isChuteBlock(state)) {
                 ChuteBlock.pickupItem(state, item.level(), pos, item);
@@ -109,8 +109,9 @@ abstract class ItemEntityMixin {
         this.aerospace$start = null;
         if (start != null) {
             var sweep = new AABB(start, item.position()).inflate(0.5);
-            if (Sable.HELPER.getAllIntersecting(item.level(), new BoundingBox3d(sweep)).iterator().hasNext()) {
-                this.aerospace$filled = MetalAttraction.fillAlongMotion(item, start, block -> original.call(block));
+            var ships = Sable.HELPER.getAllIntersecting(item.level(), new BoundingBox3d(sweep));
+            if (ships.iterator().hasNext()) {
+                this.aerospace$filled = MetalAttraction.fillAlongMotion(item, start, ships, block -> original.call(block));
                 return this.aerospace$filled;
             }
         }

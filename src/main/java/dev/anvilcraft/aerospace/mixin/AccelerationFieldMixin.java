@@ -92,7 +92,7 @@ abstract class AccelerationFieldMixin {
     private static @Nullable AccelerationEntry aerospace$firstEntry(
         @Nullable AccelerationEntry best, Entity entity, Vec3 movement
     ) {
-        if (!AccelerateManager.canBeAccelerated(entity)) {
+        if (Iterables.isEmpty(AccelerationRingBlockEntity.getAllBlocks(entity.level())) || !AccelerateManager.canBeAccelerated(entity)) {
             return best;
         }
         Level level = entity.level();
