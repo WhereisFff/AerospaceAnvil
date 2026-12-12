@@ -10,7 +10,6 @@ import dev.ryanhcode.sable.companion.ClientSubLevelAccess;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
@@ -56,24 +55,17 @@ public final class LaserBeam {
         if (source == null && !waiting && !ships.iterator().hasNext()) {
             return null;
         }
-        Hit nearest = traceFrame(level, origin, start, end, u, v, gamma, null, partialTick);
+        Hit nearest = traceFrame(level, origin, start, end, u, v, gamma, null, partialTick, null);
         if (source != null) {
             // 高速船在当前渲染帧的位置可能落在逻辑刻查询范围之外，本船始终参与遮挡。
-            nearest = closer(start, nearest, traceFrame(level, origin, start, end, u, v, gamma, source, partialTick));
+            nearest = traceFrame(level, origin, start, end, u, v, gamma, source, partialTick, nearest);
         }
         for (SubLevel ship : ships) {
             if (ship != source && !ship.isRemoved()) {
-                nearest = closer(start, nearest, traceFrame(level, origin, start, end, u, v, gamma, ship, partialTick));
+                nearest = traceFrame(level, origin, start, end, u, v, gamma, ship, partialTick, nearest);
             }
         }
         return nearest != null ? nearest : new Hit(start, end, limit, direction, false, u, v);
-    }
-
-    private static @Nullable Hit closer(Vec3 start, @Nullable Hit first, @Nullable Hit second) {
-        if (second == null || first != null && start.distanceToSqr(first.end) <= start.distanceToSqr(second.end)) {
-            return first;
-        }
-        return second;
     }
 
     private static Pose3dc pose(SubLevel ship, float partialTick) {
@@ -81,7 +73,8 @@ public final class LaserBeam {
     }
 
     private static @Nullable Hit traceFrame(
-        Level level, BlockPos origin, Vec3 start, Vec3 end, Vec3 u, Vec3 v, boolean gamma, @Nullable SubLevel ship, float partialTick
+        Level level, BlockPos origin, Vec3 start, Vec3 end, Vec3 u, Vec3 v, boolean gamma, @Nullable SubLevel ship,
+        float partialTick, @Nullable Hit nearest
     ) {
         Pose3dc pose = ship == null ? null : pose(ship, partialTick);
         Vec3 from = pose == null ? start : pose.transformPositionInverse(start);
@@ -89,60 +82,88 @@ public final class LaserBeam {
         Vec3 localU = pose == null ? u : pose.transformNormalInverse(u);
         Vec3 localV = pose == null ? v : pose.transformNormalInverse(v);
         Vec3 travel = to.subtract(from);
-        Sweep sweep = new Sweep(from, travel, localU, localV);
+        var blocks = new BeamBlocks(level, ship);
         Vec3 margin = extent(localU, localV);
         int steps = Math.max(1, Mth.ceil(Math.max(Math.abs(travel.x), Math.max(Math.abs(travel.y), Math.abs(travel.z)))));
-        LongOpenHashSet visited = new LongOpenHashSet();
-        Vec3 previous = from;
+        // 保留整条射线的步长和入射方向，只截断已经被更近目标遮住的尾段。
+        int last = nearest == null ? steps : Math.min(steps, Mth.ceil(steps * start.distanceTo(nearest.end) / start.distanceTo(end)) + 1);
+        var previousMin = new BlockPos.MutableBlockPos();
+        var previousMax = new BlockPos.MutableBlockPos();
+        var pos = new BlockPos.MutableBlockPos();
+        double prevX = from.x;
+        double prevY = from.y;
+        double prevZ = from.z;
+        Sweep sweep = null;
         BlockPos target = null;
-        for (int step = 1; step <= steps; step++) {
+        for (int step = 1; step <= last; step++) {
             double fraction = (double) step / steps;
-            Vec3 next = from.lerp(to, fraction);
-            // 每段在各轴上的位移至多一格，斜向长光束无需遍历整个包围盒。
-            AABB bounds = new AABB(previous, next).inflate(margin.x, margin.y, margin.z);
-            BlockPos min = BlockPos.containing(bounds.getMinPosition());
-            BlockPos max = BlockPos.containing(bounds.getMaxPosition());
-            for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-                if (!visited.add(pos.asLong()) || pos.equals(origin)
-                    || Sable.HELPER.getContaining(level, pos) != ship || !level.hasChunkAt(pos)) {
-                    continue;
-                }
-                VoxelShape shape = blockingShape(level, origin, pos, sweep.direction, gamma);
-                if (shape == Shapes.block()) {
-                    if (sweep.check(new AABB(pos))) {
-                        target = pos.immutable();
-                    }
-                } else if (!shape.isEmpty()) {
-                    for (AABB box : shape.toAabbs()) {
-                        if (sweep.check(box.move(pos))) {
+            double nextX = from.x + travel.x * fraction;
+            double nextY = from.y + travel.y * fraction;
+            double nextZ = from.z + travel.z * fraction;
+            int minX = Mth.floor(Math.min(prevX, nextX) - margin.x);
+            int minY = Mth.floor(Math.min(prevY, nextY) - margin.y);
+            int minZ = Mth.floor(Math.min(prevZ, nextZ) - margin.z);
+            int maxX = Mth.floor(Math.max(prevX, nextX) + margin.x);
+            int maxY = Mth.floor(Math.max(prevY, nextY) + margin.y);
+            int maxZ = Mth.floor(Math.max(prevZ, nextZ) + margin.z);
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        // 直线在三个轴上都单调移动，同一格只会出现在连续的几段中。
+                        if (step > 1 && x >= previousMin.getX() && x <= previousMax.getX()
+                            && y >= previousMin.getY() && y <= previousMax.getY() && z >= previousMin.getZ() && z <= previousMax.getZ()) {
+                            continue;
+                        }
+                        pos.set(x, y, z);
+                        if (pos.equals(origin)) {
+                            continue;
+                        }
+                        BlockState state = blocks.get(pos);
+                        if (state == null || state.isAir()) {
+                            continue;
+                        }
+                        if (sweep == null) {
+                            sweep = new Sweep(from, travel, localU, localV);
+                        }
+                        if (sweep.check(pos, blockingShape(level, origin, pos, state, sweep.direction, gamma))) {
                             target = pos.immutable();
                         }
                     }
                 }
             }
-            if (target != null && sweep.first <= fraction) {
+            if (target != null && sweep != null && sweep.first <= fraction) {
                 break;
             }
-            previous = next;
+            previousMin.set(minX, minY, minZ);
+            previousMax.set(maxX, maxY, maxZ);
+            prevX = nextX;
+            prevY = nextY;
+            prevZ = nextZ;
         }
-        return target == null ? null : new Hit(start, start.lerp(end, sweep.first), target, sweep.incoming, true, u, v);
+        if (target == null || sweep == null) {
+            return nearest;
+        }
+        Vec3 hit = start.lerp(end, sweep.first);
+        return nearest != null && start.distanceToSqr(nearest.end) <= start.distanceToSqr(hit) ? nearest
+            : new Hit(start, hit, target, sweep.incoming, true, u, v);
     }
 
     private static Vec3 extent(Vec3 u, Vec3 v) {
         return new Vec3(Math.abs(u.x) + Math.abs(v.x), Math.abs(u.y) + Math.abs(v.y), Math.abs(u.z) + Math.abs(v.z));
     }
 
-    private static VoxelShape blockingShape(Level level, BlockPos origin, BlockPos pos, Direction direction, boolean gamma) {
-        BlockState state = level.getBlockState(pos);
+    private static VoxelShape blockingShape(
+        Level level, BlockPos origin, BlockPos pos, BlockState state, Direction direction, boolean gamma
+    ) {
         if (gamma) {
-            return state.isAir() || state.is(BlockTags.REPLACEABLE) ? Shapes.empty() : Shapes.block();
+            return state.is(BlockTags.REPLACEABLE) ? Shapes.empty() : Shapes.block();
         }
         if (state.getBlock() instanceof CelestialForgingAnvilPortalBlock
             && level.getBlockState(origin).getBlock() instanceof CelestialForgingAnvilPortalBlock) {
             // 锻星砧传送门互相对接时会接收穿过开口的光束。
             return Shapes.block();
         }
-        if (state.isAir() || state.is(BlockTags.REPLACEABLE) || state.is(ModBlockTags.LASER_CAN_PASS_THROUGH)
+        if (state.is(BlockTags.REPLACEABLE) || state.is(ModBlockTags.LASER_CAN_PASS_THROUGH)
             || state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(Tags.Blocks.GLASS_PANES)
             || state.getBlock() instanceof LensBlock && state.getValue(LensBlock.TYPE) == LensType.NONE
             && state.getValue(LensBlock.AXIS) == direction.getAxis()) {
@@ -176,6 +197,19 @@ public final class LaserBeam {
                 this.speeds[i] = travel.dot(axis);
                 this.radii[i] = Math.abs(u.dot(axis)) + Math.abs(v.dot(axis));
             }
+        }
+
+        private boolean check(BlockPos pos, VoxelShape shape) {
+            if (shape == Shapes.block()) {
+                return this.check(new AABB(pos));
+            }
+            boolean hit = false;
+            if (!shape.isEmpty()) {
+                for (AABB box : shape.toAabbs()) {
+                    hit |= this.check(box.move(pos));
+                }
+            }
+            return hit;
         }
 
         private boolean check(AABB box) {

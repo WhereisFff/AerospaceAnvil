@@ -12,6 +12,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -69,12 +70,12 @@ public final class HeliostatPath {
     }
 
     private static boolean blocksSun(Level level, @Nullable SubLevel frame, Vec3 from, Vec3 to, BlockPos mirror) {
-        return BlockGetter.traverseBlocks(from, to, level, (view, pos) -> {
-            if (pos.equals(mirror) || !view.hasChunkAt(pos) || Sable.HELPER.getContaining(view, pos) != frame) {
+        return BlockGetter.traverseBlocks(from, to, new BeamBlocks(level, frame), (view, pos) -> {
+            var state = view.get(pos);
+            if (state == null || state.is(Blocks.AIR) || pos.equals(mirror)) {
                 return null;
             }
-            var state = view.getBlockState(pos);
-            return state.getBlock() instanceof HeliostatsBlock || state.getLightBlock(view, pos) > 0 ? Boolean.TRUE : null;
+            return state.getBlock() instanceof HeliostatsBlock || state.getLightBlock(level, pos) > 0 ? Boolean.TRUE : null;
         }, view -> false);
     }
 }

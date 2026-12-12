@@ -14,10 +14,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import org.jspecify.annotations.Nullable;
 
-import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 
 /**
  * 按腐化信标的透明规则追踪各坐标系中的阻挡，保留信标局部向上的光束方向。
@@ -37,14 +35,9 @@ public final class CorruptedBeam {
         Vec3 localEnd = new Vec3(localStart.x, level.getMaxBuildHeight(), localStart.z);
         Vec3 start = source == null ? localStart : source.logicalPose().transformPosition(localStart);
         Vec3 end = source == null ? localEnd : source.logicalPose().transformPosition(localEnd);
-        Set<SubLevel> structures = new LinkedHashSet<>();
-        if (source != null) {
-            structures.add(source);
-        }
-        for (SubLevel structure : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(start, end))) {
-            structures.add(structure);
-        }
-        if (structures.isEmpty() && !finishProjection) {
+        var structures = Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(start, end));
+        boolean projected = source != null || structures.iterator().hasNext();
+        if (!projected && !finishProjection) {
             return Optional.empty();
         }
         Vec3 nearest = end;
@@ -53,21 +46,28 @@ public final class CorruptedBeam {
         if (worldHit != null) {
             nearest = worldHit.getLocation();
         }
+        if (source != null) {
+            nearest = traceShip(level, source, beaconCenter, start, end, nearest);
+        }
         for (SubLevel structure : structures) {
-            Vec3 from = structure.logicalPose().transformPositionInverse(start);
-            Vec3 to = structure.logicalPose().transformPositionInverse(end);
-            BlockPos localBeacon = BlockPos.containing(structure.logicalPose().transformPositionInverse(beaconCenter));
-            BlockHitResult hit = traceFrame(level, localBeacon, from, to, structure);
-            if (hit != null) {
-                Vec3 world = structure.logicalPose().transformPosition(hit.getLocation());
-                if (world.distanceToSqr(start) < nearest.distanceToSqr(start)) {
-                    nearest = world;
-                }
+            if (structure != source) {
+                nearest = traceShip(level, structure, beaconCenter, start, end, nearest);
             }
         }
         Vec3 localHit = source == null ? nearest : source.logicalPose().transformPositionInverse(nearest);
         int height = Mth.clamp(Mth.floor(localHit.y + 1.0E-7), beacon.getY() + 1, level.getMaxBuildHeight());
-        return Optional.of(new Result(height, !structures.isEmpty()));
+        return Optional.of(new Result(height, projected));
+    }
+
+    private static Vec3 traceShip(Level level, SubLevel ship, Vec3 beacon, Vec3 start, Vec3 end, Vec3 nearest) {
+        var pose = ship.logicalPose();
+        var pos = BlockPos.containing(pose.transformPositionInverse(beacon));
+        BlockHitResult hit = traceFrame(level, pos, pose.transformPositionInverse(start), pose.transformPositionInverse(end), ship);
+        if (hit == null) {
+            return nearest;
+        }
+        Vec3 world = pose.transformPosition(hit.getLocation());
+        return world.distanceToSqr(start) < nearest.distanceToSqr(start) ? world : nearest;
     }
 
     /**
@@ -77,13 +77,11 @@ public final class CorruptedBeam {
         Level level, BlockPos beacon, Vec3 start, Vec3 end, @Nullable SubLevel frame
     ) {
         // Sable 的 clip 会重建 ClipContext 并丢弃自定义透明规则，因此在每个已转换的坐标系内使用原版逐格射线。
-        return BlockGetter.traverseBlocks(start, end, level, (view, pos) -> {
-            if (Sable.HELPER.getContaining(view, pos) != frame || !view.hasChunkAt(pos)) {
-                return null;
-            }
-            BlockState state = view.getBlockState(pos);
-            if (state.getBeaconColorMultiplier(view, pos, beacon) != null
-                || state.getLightBlock(view, pos) < 15 || state.is(Blocks.BEDROCK)) {
+        var blocks = new BeamBlocks(level, frame);
+        return BlockGetter.traverseBlocks(start, end, blocks, (view, pos) -> {
+            BlockState state = view.get(pos);
+            if (state == null || state.is(Blocks.AIR) || state.getBeaconColorMultiplier(level, pos, beacon) != null
+                || state.getLightBlock(level, pos) < 15 || state.is(Blocks.BEDROCK)) {
                 return null;
             }
             return Shapes.block().clip(start, end, pos);
