@@ -13,6 +13,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.sublevel.SubLevel;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -50,7 +51,7 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
     @Final
     private Map<BlockPos, GravitySource> sourcesById;
     @Unique
-    private final Map<BlockPos, @Nullable UUID> aerospace$owners = new HashMap<>();
+    private final Object2ObjectLinkedOpenHashMap<BlockPos, @Nullable UUID> aerospace$owners = new Object2ObjectLinkedOpenHashMap<>();
     @Unique
     private final Map<UUID, LinkedHashSet<BlockPos>> aerospace$frames = new LinkedHashMap<>();
     @Unique
@@ -136,6 +137,18 @@ abstract class GravityFieldIndexMixin implements GravityOwnership {
 
     @ModifyReturnValue(method = "sourcesAt", at = @At("RETURN"))
     private Collection<GravitySource> aerospace$at(Collection<GravitySource> sources, Vec3 position) {
+        Level level = this.aerospace$level;
+        if (level != null && sources.isEmpty() && this.aerospace$owners.size() == 1 && this.aerospace$pending.isEmpty()
+            && Sable.HELPER.getContaining(level, position) == null) {
+            // 物理子步频繁采样同一个源，直接校验当前存储区归属，不创建多船查询用的集合。
+            BlockPos pos = this.aerospace$owners.firstKey();
+            SubLevel ship = Sable.HELPER.getContaining(level, pos);
+            if (ship == null || ship.isRemoved() || !ship.getUniqueId().equals(this.aerospace$owners.get(pos))) {
+                return sources;
+            }
+            var projected = this.aerospace$projectSource(this.sourcesById.get(pos), ship, null, position, null, new Vector3d());
+            return projected == null ? sources : List.of(projected);
+        }
         return this.aerospace$project(sources, position, null, null);
     }
 
