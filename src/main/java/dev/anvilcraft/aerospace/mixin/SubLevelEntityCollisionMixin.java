@@ -40,11 +40,12 @@ abstract class SubLevelEntityCollisionMixin {
         + "minmax(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/AABB;"))
     private static AABB aerospace$anvilBounds(AABB bounds, @Local(argsOnly = true) Entity entity,
                                               @Share("anvilRotation") LocalRef<Quaterniondc> rotation) {
-        if (entity instanceof FallingBlockEntity falling && FallingBlockPhysics.isSingleAnvil(falling)) {
+        boolean giant = entity instanceof FallingGiantAnvilEntity;
+        if (entity instanceof FallingBlockEntity falling && (giant || FallingBlockPhysics.isSingleAnvil(falling))) {
             Quaternionf pose = ((FallingBlockOrientation) entity).aerospace$getOrientation();
-            if (pose.x != 0 || pose.z != 0) {
+            if (pose.x != 0 || pose.z != 0 || giant && pose.y != 0) {
                 rotation.set(new Quaterniond(pose));
-                // 单格铁砧绕自身中心转动，扩大候选范围以包含倾斜后伸出原碰撞箱的棱角。
+                // 铁砧绕自身中心转动，候选范围需包含旋转后伸出原碰撞箱的棱角。
                 AABB box = entity.getBoundingBox();
                 double radius = box.getMaxPosition().distanceTo(box.getMinPosition()) / 2;
                 return bounds.inflate(radius - box.getXsize() / 2, radius - box.getYsize() / 2, radius - box.getZsize() / 2);
