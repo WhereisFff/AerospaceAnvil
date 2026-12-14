@@ -6,8 +6,8 @@ plugins {
 }
 
 group = mod_group
-version = mod_version
-base.archivesName = "${rootProject.name}-neoforge-${libs.versions.minecraft.get()}"
+version = "${mod_version}+build.${build_number}"
+base.archivesName = "${rootProject.name}-${libs.versions.minecraft.get()}"
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)

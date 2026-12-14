@@ -19,7 +19,8 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: 构建与静态检查
-        run: bash gradlew build --console=plain
+        # 此工作流的前 6 次运行早于 1.0，运行编号 7 对应 build.1。
+        run: bash gradlew build "-Pbuild_number=$((GITHUB_RUN_NUMBER - 6))" --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: aerospace-anvil-1.21.1

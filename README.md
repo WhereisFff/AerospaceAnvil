@@ -38,6 +38,8 @@
 
 用 JDK 21 运行 `./gradlew build`，Windows 下用 `.\gradlew.bat build`。模组在 `build/libs/` 里，文件名带 `-sources` 的是源码包。
 
+本地默认生成 `aerospace-anvil-1.21.1-1.0+build.1.jar`。GitHub Actions 从第 7 次运行开始计为 `build.1`，推送、PR 和手动触发各占一个编号，重跑同一次构建沿用原编号。要在本地复现 `build.2`，运行 `./gradlew build -Pbuild_number=2`。
+
 开发环境默认带机械动力和航空学，运行 `./gradlew runClient` 就能进游戏。依赖版本在 [libs.versions.toml](gradle/libs.versions.toml) 里。开发约定从 [AGENTS.md](AGENTS.md) 查起，分项规则在 [docs/rules](docs/rules)。
 
 如果遇到铁砧砸偏、光束穿船之类的问题，欢迎[提 issue](https://github.com/WhereisFff/AerospaceAnvil/issues)。请带上模组版本，说说机器怎么摆、当时船往哪边动。能稳定复现的话，贴一份蓝图就更方便了。
