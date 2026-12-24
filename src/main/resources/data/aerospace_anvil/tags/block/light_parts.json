@@ -1,0 +1,18 @@
+{
+  "values": [
+    "anvilcraft:chute",
+    "anvilcraft:magnetic_chute",
+    "anvilcraft:simple_chute",
+    "anvilcraft:simple_magnetic_chute",
+    "anvilcraft:overflow_chute",
+    "anvilcraft:sliding_rail",
+    "anvilcraft:powered_sliding_rail",
+    "anvilcraft:activator_sliding_rail",
+    "anvilcraft:detector_sliding_rail",
+    "anvilcraft:sliding_rail_stop",
+    "anvilcraft:glass_pipe_node",
+    "anvilcraft:glass_pipe_straight",
+    "anvilcraft:glass_pipe_corner",
+    "anvilcraft:lens"
+  ]
+}

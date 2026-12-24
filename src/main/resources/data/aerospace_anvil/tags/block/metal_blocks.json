@@ -1,0 +1,22 @@
+{
+  "values": [
+    "anvilcraft:brass_block",
+    "anvilcraft:bronze_block",
+    "anvilcraft:silver_block",
+    "anvilcraft:tin_block",
+    "anvilcraft:zinc_block",
+    "anvilcraft:royal_steel_block",
+    "anvilcraft:smooth_royal_steel_block",
+    "anvilcraft:cursed_gold_block",
+    "anvilcraft:enchanted_gold_block",
+    "anvilcraft:ember_metal_block",
+    "anvilcraft:frost_metal_block",
+    "anvilcraft:overheated_ember_metal_block",
+    "anvilcraft:heated_netherite_block",
+    "anvilcraft:redhot_netherite_block",
+    "anvilcraft:glowing_netherite_block",
+    "anvilcraft:incandescent_netherite_block",
+    "anvilcraft:magnet_block",
+    "anvilcraft:ferrite_core_magnet_block"
+  ]
+}

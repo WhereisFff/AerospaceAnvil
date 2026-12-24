@@ -1,0 +1,12 @@
+{
+  "priority": 1100,
+  "selector": "anvilcraft:polished_heavy_iron_slab",
+  "properties": {
+    "sable:mass": 9
+  },
+  "overrides": {
+    "type=double": {
+      "sable:mass": 18
+    }
+  }
+}

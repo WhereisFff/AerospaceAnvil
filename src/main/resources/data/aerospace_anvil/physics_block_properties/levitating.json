@@ -1,0 +1,8 @@
+{
+  "priority": 1100,
+  "selector": "#aerospace_anvil:levitating",
+  "properties": {
+    "sable:mass": 1,
+    "sable:floating_material": "aerospace_anvil:levitation_powder"
+  }
+}

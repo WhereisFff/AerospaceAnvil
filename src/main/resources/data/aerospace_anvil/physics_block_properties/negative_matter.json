@@ -1,0 +1,8 @@
+{
+  "priority": 1100,
+  "selector": "anvilcraft:negative_matter_block",
+  "properties": {
+    "sable:mass": -1800,
+    "sable:floating_material": "aerospace_anvil:negative_matter"
+  }
+}

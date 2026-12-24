@@ -10,6 +10,7 @@ import dev.anvilcraft.aerospace.physics.AcceleratorImpact;
 import dev.anvilcraft.aerospace.physics.FallingBlockOrientation;
 import dev.anvilcraft.aerospace.physics.FallingBlockPhysics;
 import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
+import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.util.AccelerateManager;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.math.LevelReusedVectors;
@@ -21,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
@@ -29,13 +31,27 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 import java.util.function.Function;
 
 @Mixin(value = SubLevelEntityCollision.class, remap = false)
 abstract class SubLevelEntityCollisionMixin {
+    @Inject(method = "collide", at = @At("HEAD"), cancellable = true)
+    private static void aerospace$passThroughShip(
+        Entity entity, Vec3 motion, Vec3 velocity, LevelReusedVectors sink,
+        CallbackInfoReturnable<SubLevelEntityCollision.CollisionInfo> cir
+    ) {
+        if (entity instanceof ItemEntity item && item.getItem().is(ModItems.NEUTRONIUM_INGOT)) {
+            var info = new SubLevelEntityCollision.CollisionInfo();
+            info.motion = motion.add(velocity);
+            cir.setReturnValue(info);
+        }
+    }
+
     @ModifyExpressionValue(method = "collide", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/AABB;"
         + "minmax(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/AABB;"))
     private static AABB aerospace$anvilBounds(AABB bounds, @Local(argsOnly = true) Entity entity,

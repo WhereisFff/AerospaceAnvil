@@ -6,5 +6,7 @@ dependencies {
     runtimeOnly(libs.aeronautics) { transitive = false }
     compileOnly(libs.anvillib.recipe) { transitive = false }
     compileOnly(libs.anvillib.network) { transitive = false }
+    compileOnly(libs.anvillib.registrum) { transitive = false }
+    compileOnly(libs.anvillib.util) { transitive = false }
     compileOnly(libs.jspecify)
 }

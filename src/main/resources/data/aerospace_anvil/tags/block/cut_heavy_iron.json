@@ -1,0 +1,11 @@
+{
+  "values": [
+    "anvilcraft:cut_heavy_iron_block",
+    "anvilcraft:cut_heavy_iron_stairs",
+    "anvilcraft:heavy_iron_column",
+    "anvilcraft:heavy_iron_beam",
+    "anvilcraft:heavy_iron_wall",
+    "anvilcraft:heavy_iron_door",
+    "anvilcraft:heavy_iron_trapdoor"
+  ]
+}

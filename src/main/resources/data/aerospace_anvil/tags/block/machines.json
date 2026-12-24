@@ -1,0 +1,19 @@
+{
+  "values": [
+    "anvilcraft:royal_anvil",
+    "anvilcraft:ember_anvil",
+    "anvilcraft:frost_anvil",
+    "anvilcraft:transcendence_anvil",
+    "anvilcraft:acceleration_ring",
+    "anvilcraft:deflection_ring",
+    "anvilcraft:crushing_table",
+    "anvilcraft:stamping_platform",
+    "anvilcraft:batch_crafter",
+    "anvilcraft:batch_cutter",
+    "anvilcraft:impact_pile",
+    "anvilcraft:royal_smithing_table",
+    "anvilcraft:ember_smithing_table",
+    "anvilcraft:frost_smithing_table",
+    "anvilcraft:transcendence_smithing_table"
+  ]
+}

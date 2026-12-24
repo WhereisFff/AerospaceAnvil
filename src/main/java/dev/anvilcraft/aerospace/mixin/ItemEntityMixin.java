@@ -8,9 +8,11 @@ import dev.anvilcraft.aerospace.compat.ShipCoordinates;
 import dev.anvilcraft.aerospace.compat.StructureVolume;
 import dev.anvilcraft.aerospace.magnet.MetalAttraction;
 import dev.anvilcraft.aerospace.mixin.accessor.MetalItemAccess;
+import dev.anvilcraft.aerospace.physics.NeutroniumLoad;
 import dev.dubhe.anvilcraft.block.ChuteBlock;
 import dev.dubhe.anvilcraft.entity.MagnetizedNodeEntity;
 import dev.dubhe.anvilcraft.init.ModDataAttachments;
+import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import net.minecraft.core.BlockPos;
@@ -54,6 +56,10 @@ abstract class ItemEntityMixin {
         this.aerospace$filled = false;
         this.aerospace$start = null;
         this.aerospace$hollow = null;
+        if (item.getItem().is(ModItems.NEUTRONIUM_INGOT)) {
+            this.aerospace$anchor = null;
+            return;
+        }
         if (this.aerospace$anchor != null && !this.aerospace$anchor.follow(item)) {
             this.aerospace$anchor = null;
         }
@@ -72,7 +78,8 @@ abstract class ItemEntityMixin {
 
     @Unique
     private void aerospace$pickup(ItemEntity item) {
-        if (item.isRemoved() || item.level().isClientSide || !ShipCoordinates.hasShips(item.level())) {
+        if (item.isRemoved() || item.level().isClientSide || item.getItem().is(ModItems.NEUTRONIUM_INGOT)
+            || !ShipCoordinates.hasShips(item.level())) {
             return;
         }
         var volume = new StructureVolume(item.level(), item.blockPosition(), item.getBoundingBox());
@@ -158,6 +165,10 @@ abstract class ItemEntityMixin {
         }
         if (this.aerospace$start != null && !this.aerospace$filled) {
             ((MetalItemAccess) item).aerospace$fillMagnet(item.blockPosition());
+        }
+        var ship = NeutroniumLoad.support(item);
+        if (ship != null) {
+            ((NeutroniumLoad) ship.getMassTracker()).aerospace$track(item);
         }
     }
 
