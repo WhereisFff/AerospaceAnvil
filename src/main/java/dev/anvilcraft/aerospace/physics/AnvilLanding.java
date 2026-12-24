@@ -49,17 +49,27 @@ public record AnvilLanding(boolean grounded, @Nullable BlockPos position, Direct
     }
 
     public static AnvilLanding resolve(FallingBlockEntity entity, boolean grounded) {
-        if (!grounded) {
-            return FALLING;
-        }
         if (!FallingBlockPhysics.isSingleAnvil(entity)) {
-            return LANDED;
+            return grounded ? LANDED : FALLING;
         }
         var info = ((EntityMovementExtension) entity).sable$getCollisionInfo();
         if (info == null || info.firstCollisions == null || info.firstCollisions.isEmpty()) {
-            return LANDED;
+            return grounded ? LANDED : FALLING;
         }
         Vec3 down = GravityManager.getNetGravityVectorForFallingBlock(entity).normalize();
+        if (!grounded) {
+            // Sable 按行走坡度判定接地，铁砧在 45 度甲板上仍能由接触面支撑。
+            for (var contact : info.firstCollisions.entrySet()) {
+                var hit = contact.getValue();
+                if (hit.horizontal() && !hit.bouncy() && hit.globalDirection().dot(down.x, down.y, down.z) <= -Math.sqrt(0.5) + 1e-7) {
+                    AnvilLanding cell = supportedCell(entity, contact.getKey(), down);
+                    if (cell != null) {
+                        return cell;
+                    }
+                }
+            }
+            return FALLING;
+        }
         SubLevel tracked = Sable.HELPER.getTrackingSubLevel(entity);
         if (tracked != null) {
             AnvilLanding cell = supportedCell(entity, tracked, down);

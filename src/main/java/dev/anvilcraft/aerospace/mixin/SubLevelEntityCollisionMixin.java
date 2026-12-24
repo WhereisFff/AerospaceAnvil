@@ -99,7 +99,10 @@ abstract class SubLevelEntityCollisionMixin {
         return motion.add(velocity.x, velocity.y, velocity.z);
     }
 
-    @ModifyExpressionValue(method = "collide", at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"))
+    @ModifyExpressionValue(method = "collide", at = {
+        @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"),
+        @At(value = "INVOKE", target = "Ljava/lang/Math;clamp(JII)I")
+    }, allow = 1)
     private static int aerospace$impactSteps(
         int steps, @Local(argsOnly = true) Entity entity, @Local(argsOnly = true, ordinal = 0) Vec3 motion,
         @Local ObjectSet<SubLevel> intersecting
